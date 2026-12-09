@@ -3028,6 +3028,12 @@ public class MainActivity extends Activity {
         saveKitToMemory(kitIndex);
     }
 
+    private String selectedPadLabel(int index) {
+        return BuildConfig.FLAVOR.equals("pro")
+                ? "PAD " + (index + 1)
+                : "Selected: PAD " + (index + 1);
+    }
+
     private void adjustDecayTime(int amount) {
         int pad = activePadFocus;
         if (pad < 0 || pad >= PAD_COUNT) return;
