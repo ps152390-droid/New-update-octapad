@@ -1,0 +1,103 @@
+name: Build Instrument Copies
+
+on:
+  push:
+    paths:
+      - "Pramod-Octapad-Pro-Instrument/**"
+      - "Pramod-Octapad-SPD30-real-Inst/**"
+      - ".github/workflows/build-instrument-copies.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Pramod Octapad Pro Instrument
+            project_path: Pramod-Octapad-Pro-Instrument
+            application_id: com.pramod.octapadpro.real.inst
+            firebase_secret: PRO_GOOGLE_SERVICES_JSON
+            artifact_name: pramod-octapad-pro-instrument-apk
+          - name: Pramod Octapad SPD-30 Instrument
+            project_path: Pramod-Octapad-SPD30-real-Inst
+            application_id: com.pramod.octapadspd30.real.inst
+            firebase_secret: SPD30_GOOGLE_SERVICES_JSON
+            artifact_name: pramod-octapad-spd30-instrument-apk
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build components
+        run: sdkmanager --install "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Configure Firebase for the new package
+        working-directory: ${{ matrix.project_path }}
+        env:
+          APPLICATION_ID: ${{ matrix.application_id }}
+          GOOGLE_SERVICES_JSON: ${{ secrets[matrix.firebase_secret] }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::error::Add the matching Firebase google-services.json as the Actions secret ${{ matrix.firebase_secret }} for $APPLICATION_ID."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          expected = os.environ["APPLICATION_ID"]
+          with open("app/google-services.json", encoding="utf-8") as config_file:
+              config = json.load(config_file)
+          packages = {
+              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for client in config.get("client", [])
+          }
+          if expected not in packages:
+              print(f"::error::Firebase config has no Android client for {expected}.")
+              sys.exit(1)
+          PY
+
+      - name: Configure stable debug signing key
+        working-directory: ${{ matrix.project_path }}
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Add the base64-encoded debug keystore as the Actions secret ANDROID_DEBUG_KEYSTORE_B64."
+            exit 1
+          fi
+          mkdir -p app/keystore
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > app/keystore/debug.keystore
+
+      - name: Build Pro flavor APK
+        working-directory: ${{ matrix.project_path }}
+        run: gradle --no-daemon :app:assembleProDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.project_path }}/app/build/outputs/apk/pro/debug/app-pro-debug.apk
+          if-no-files-found: error
