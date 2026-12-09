@@ -1,0 +1,155 @@
+package com.pramod.loopmidi;
+
+import android.content.Context;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+final class SPD20SoundDatabase {
+    private static final String ASSET_NAME = "spd20-instrument-series.zip";
+    private static final String ARCHIVE_ROOT = "Pramod  SPD 20/";
+    private static final String DATABASE_VERSION = "1";
+    private static final long MAX_EXTRACTED_BYTES = 100L * 1024L * 1024L;
+
+    private SPD20SoundDatabase() {}
+
+    static Map<String, List<File>> load(Context context) throws IOException {
+        File root = new File(context.getFilesDir(), "spd20-instrument-database");
+        File marker = new File(root, ".complete");
+        if (marker.isFile() && DATABASE_VERSION.equals(readMarker(marker))) {
+            Map<String, List<File>> cached = scan(root);
+            if (!cached.isEmpty()) return cached;
+        }
+
+        if (!root.isDirectory() && !root.mkdirs()) {
+            throw new IOException("Could not create SPD-20 instrument database directory");
+        }
+
+        long extractedBytes = 0;
+        int wavCount = 0;
+        try (InputStream asset = new BufferedInputStream(context.getAssets().open(ASSET_NAME));
+             ZipInputStream zip = new ZipInputStream(asset)) {
+            ZipEntry entry;
+            byte[] buffer = new byte[16384];
+            while ((entry = zip.getNextEntry()) != null) {
+                if (entry.isDirectory() || !entry.getName().startsWith(ARCHIVE_ROOT)) {
+                    zip.closeEntry();
+                    continue;
+                }
+                String relative = entry.getName().substring(ARCHIVE_ROOT.length());
+                String[] parts = relative.split("/");
+                if (parts.length != 2 || !parts[1].toLowerCase(Locale.US).endsWith(".wav")
+                        || !isSafePathPart(parts[0]) || !isSafePathPart(parts[1])) {
+                    zip.closeEntry();
+                    continue;
+                }
+
+                File seriesDirectory = new File(root, parts[0]);
+                if (!seriesDirectory.isDirectory() && !seriesDirectory.mkdirs()) {
+                    throw new IOException("Could not create SPD-20 series directory " + parts[0]);
+                }
+                File output = new File(seriesDirectory, parts[1]);
+                if (!output.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator)) {
+                    throw new IOException("Invalid SPD-20 archive path");
+                }
+                try (BufferedOutputStream stream =
+                             new BufferedOutputStream(new FileOutputStream(output))) {
+                    int count;
+                    while ((count = zip.read(buffer)) != -1) {
+                        extractedBytes += count;
+                        if (extractedBytes > MAX_EXTRACTED_BYTES) {
+                            throw new IOException("SPD-20 instrument database is unexpectedly large");
+                        }
+                        stream.write(buffer, 0, count);
+                    }
+                }
+                wavCount++;
+                zip.closeEntry();
+            }
+        }
+        if (wavCount == 0) throw new IOException("No SPD-20 WAV files were found in the database");
+
+        try (FileOutputStream stream = new FileOutputStream(marker)) {
+            stream.write(DATABASE_VERSION.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return scan(root);
+    }
+
+    private static String readMarker(File marker) throws IOException {
+        byte[] bytes = new byte[(int) marker.length()];
+        try (InputStream stream = new java.io.FileInputStream(marker)) {
+            int offset = 0;
+            while (offset < bytes.length) {
+                int count = stream.read(bytes, offset, bytes.length - offset);
+                if (count < 0) break;
+                offset += count;
+            }
+            return new String(bytes, 0, offset, java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static boolean isSafePathPart(String part) {
+        return part.matches("[A-Za-z0-9 _().-]+") && !".".equals(part) && !"..".equals(part);
+    }
+
+    private static Map<String, List<File>> scan(File root) throws IOException {
+        File[] directories = root.listFiles(File::isDirectory);
+        if (directories == null) return Collections.emptyMap();
+        List<File> seriesDirectories = new ArrayList<>();
+        Collections.addAll(seriesDirectories, directories);
+        seriesDirectories.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+
+        Map<String, List<File>> result = new LinkedHashMap<>();
+        for (File directory : seriesDirectories) {
+            File[] files = directory.listFiles(file -> file.isFile()
+                    && file.getName().toLowerCase(Locale.US).endsWith(".wav"));
+            if (files == null || files.length == 0) continue;
+            List<File> sounds = new ArrayList<>();
+            Collections.addAll(sounds, files);
+            sounds.sort((left, right) -> compareNatural(left.getName(), right.getName()));
+            result.put(directory.getName(), sounds);
+        }
+        return result;
+    }
+
+    private static int compareNatural(String left, String right) {
+        int leftIndex = 0;
+        int rightIndex = 0;
+        while (leftIndex < left.length() && rightIndex < right.length()) {
+            char leftChar = Character.toLowerCase(left.charAt(leftIndex));
+            char rightChar = Character.toLowerCase(right.charAt(rightIndex));
+            if (Character.isDigit(leftChar) && Character.isDigit(rightChar)) {
+                int leftEnd = leftIndex;
+                int rightEnd = rightIndex;
+                while (leftEnd < left.length() && Character.isDigit(left.charAt(leftEnd))) leftEnd++;
+                while (rightEnd < right.length() && Character.isDigit(right.charAt(rightEnd))) rightEnd++;
+                String leftDigits = left.substring(leftIndex, leftEnd);
+                String rightDigits = right.substring(rightIndex, rightEnd);
+                int byLength = Integer.compare(leftDigits.length(), rightDigits.length());
+                if (byLength != 0) return byLength;
+                int byDigits = leftDigits.compareTo(rightDigits);
+                if (byDigits != 0) return byDigits;
+                leftIndex = leftEnd;
+                rightIndex = rightEnd;
+                continue;
+            }
+            if (leftChar != rightChar) return Character.compare(leftChar, rightChar);
+            leftIndex++;
+            rightIndex++;
+        }
+        return Integer.compare(left.length() - leftIndex, right.length() - rightIndex);
+    }
+}

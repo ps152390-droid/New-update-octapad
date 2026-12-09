@@ -99,23 +99,40 @@
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/txtKitName"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="42dp"
                     android:layout_marginLeft="3dp"
                     android:layout_marginRight="3dp"
                     android:layout_weight="1"
                     android:background="@drawable/lcd_pro"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:maxLines="1"
+                    android:orientation="vertical"
                     android:paddingLeft="4dp"
-                    android:paddingRight="4dp"
-                    android:text="KIT 1"
-                    android:textColor="#ff102b42"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:paddingRight="4dp">
+
+                    <TextView
+                        android:id="@+id/txtKitName"
+                        android:layout_width="match_parent"
+                        android:layout_height="17dp"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:maxLines="1"
+                        android:text="KIT 1"
+                        android:textColor="#ff102b42"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@id/txtKitTelemetry"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:maxLines="3"
+                        android:text="Parameter: Kit Change&#10;Pad: 1&#10;Value: Kit 1"
+                        android:textColor="#ff102b42"
+                        android:textSize="6sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <Button
                     android:id="@+id/btnPrevKit"
@@ -204,27 +221,6 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <Button
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
-                            android:background="@drawable/spd20_red_button"
-                            android:contentDescription="Decrease active pad parameter"
-                            android:onClick="onPadPitchMinus"
-                            android:text="-"
-                            android:textColor="#ffffffff"
-                            android:textSize="16sp" />
-
-                        <Button
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
-                            android:layout_marginLeft="3dp"
-                            android:background="@drawable/spd20_red_button"
-                            android:contentDescription="Increase active pad parameter"
-                            android:onClick="onPadPitchPlus"
-                            android:text="+"
-                            android:textColor="#ffffffff"
-                            android:textSize="16sp" />
-
                         <SeekBar
                             android:id="@+id/seekPitch"
                             android:layout_width="0dp"
@@ -265,6 +261,10 @@
                 <LinearLayout style="@style/ProPanelCell">
                     <TextView style="@style/ProPanelLabel" android:text="THEME" />
                     <Button android:id="@+id/btnThemeToggle" style="@style/ProPanelButton" android:text="THEME OFF" />
+                </LinearLayout>
+                <LinearLayout style="@style/ProPanelCell">
+                    <TextView style="@style/ProPanelLabel" android:text="INSTRUMENT" />
+                    <Button android:id="@id/btnModeInst" style="@style/ProPanelButton" android:text="INST" />
                 </LinearLayout>
                 <LinearLayout style="@style/ProPanelCell">
                     <TextView style="@style/ProPanelLabel" android:text="BANK A" />
@@ -326,18 +326,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="27dp"
                 android:orientation="horizontal">
-                <Button
-                    android:id="@id/btnParameterMode"
-                    style="@style/ProPanelButton"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:text="PARAM: PITCH" />
-                <Button
-                    android:id="@id/btnInstrumentDatabase"
-                    style="@style/ProPanelButton"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:text="INSTRUMENT DB" />
+                <Button android:id="@id/btnModeKit" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="KIT CHANGE" />
+                <Button android:id="@id/btnModePitch" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="PITCH" />
+                <Button android:id="@id/btnModeVolume" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="VOLUME" />
+                <Button android:id="@id/btnModeExit" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="EXIT" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

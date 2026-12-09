@@ -297,13 +297,13 @@
                     android:id="@+id/btnPrevKit"
                     style="@style/SpdControlButton"
                     android:layout_weight="1"
-                    android:text="◀" />
+                    android:text="−" />
 
                 <Button
                     android:id="@+id/btnNextKit"
                     style="@style/SpdControlButton"
                     android:layout_weight="1"
-                    android:text="▶" />
+                    android:text="+" />
 
                 <Button
                     android:id="@+id/btnLoops"
@@ -338,15 +338,28 @@
                 <TextView
                     android:id="@+id/txtKitName"
                     android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
+                    android:layout_height="32dp"
                     android:background="@drawable/spd30_lcd"
                     android:gravity="center_vertical"
                     android:paddingLeft="8dp"
                     android:paddingRight="8dp"
                     android:text="KIT 1"
                     android:textColor="#ff102c3b"
-                    android:textSize="20sp"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/txtKitTelemetry"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/spd30_lcd"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="8dp"
+                    android:paddingRight="8dp"
+                    android:text="Parameter: Kit Change&#10;Pad: 1&#10;Value: Kit 1"
+                    android:textColor="#ff102c3b"
+                    android:textSize="8sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -428,33 +441,6 @@
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="30dp"
-                        android:gravity="center"
-                        android:orientation="horizontal">
-
-                        <Button
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
-                            android:background="@drawable/btn_3d_dark"
-                            android:contentDescription="Decrease active pad parameter"
-                            android:onClick="onPadPitchMinus"
-                            android:text="-"
-                            android:textColor="#ffffffff"
-                            android:textSize="16sp" />
-
-                        <Button
-                            android:layout_width="30dp"
-                            android:layout_height="30dp"
-                            android:layout_marginLeft="8dp"
-                            android:background="@drawable/btn_3d_dark"
-                            android:contentDescription="Increase active pad parameter"
-                            android:onClick="onPadPitchPlus"
-                            android:text="+"
-                            android:textColor="#ffffffff"
-                            android:textSize="16sp" />
-                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
 
@@ -480,6 +466,7 @@
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
+                <Button android:id="@+id/btnModeInst" style="@style/SpdControlButton" android:text="INST" />
                 <Button android:id="@+id/btnBankA" style="@style/SpdControlButton" android:text="A" />
                 <Button android:id="@+id/btnBankB" style="@style/SpdControlButton" android:text="B" />
                 <Button android:id="@+id/btnBankAB" style="@style/SpdControlButton" android:text="A+B" />
@@ -541,18 +528,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
-                <Button
-                    android:id="@+id/btnParameterMode"
-                    style="@style/SpdControlButton"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:text="PARAM: PITCH" />
-                <Button
-                    android:id="@+id/btnInstrumentDatabase"
-                    style="@style/SpdControlButton"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:text="INSTRUMENT DB" />
+                <Button android:id="@+id/btnModeKit" style="@style/SpdControlButton" android:layout_width="0dp" android:layout_weight="1" android:text="KIT" />
+                <Button android:id="@+id/btnModePitch" style="@style/SpdControlButton" android:layout_width="0dp" android:layout_weight="1" android:text="PITCH" />
+                <Button android:id="@+id/btnModeVolume" style="@style/SpdControlButton" android:layout_width="0dp" android:layout_weight="1" android:text="VOL" />
+                <Button android:id="@+id/btnModeExit" style="@style/SpdControlButton" android:layout_width="0dp" android:layout_weight="1" android:text="EXIT" />
             </LinearLayout>
 
             <TextView

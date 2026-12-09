@@ -67,6 +67,8 @@ public class MainActivity extends Activity {
     private static final int PARAMETER_INSTRUMENT = 0;
     private static final int PARAMETER_PITCH = 1;
     private static final int PARAMETER_VOLUME = 2;
+    private static final int PARAMETER_KIT = 3;
+    private static final String SPD20_ALL_SERIES = "All";
     private static final String PREF_NAME = "OctapadSettings";
     private static final int REQ_IMPORT_INSTRUMENT_SERIES = 5010;
     private static final int REQ_LIST_FOLDER = 2003;
@@ -111,6 +113,11 @@ public class MainActivity extends Activity {
     private Button btnEq;
     private Button btnParameterMode;
     private Button btnInstrumentDatabase;
+    private Button btnModeKit;
+    private Button btnModeInst;
+    private Button btnModePitch;
+    private Button btnModeVolume;
+    private Button btnModeExit;
     private Button btnPadEdit;
     private PadThemeCustomizer themeCustomizer;
     private Button btnLoadKit;
@@ -239,6 +246,7 @@ public class MainActivity extends Activity {
     private TextView txtPitchValue;
     private TextView txtReleaseValue;
     private TextView txtSelectedPad;
+    private TextView txtKitTelemetry;
     private TextView txtVolumeValue;
     private ArrayList<MidiOutputPort> midiOutputPorts = new ArrayList<>();
     private Button[] pads = new Button[8];
@@ -263,9 +271,13 @@ public class MainActivity extends Activity {
     private float drumMasterPitch = 1.0f;
     private int selectedPad = 0;
     private volatile int activePadFocus = 0;
-    private int activeParameterMode = PARAMETER_PITCH;
-    private String selectedInstrumentSeries = "kick";
+    private int activeParameterMode = PARAMETER_KIT;
+    private String activeParameterModePreferenceKey = "active_pad_parameter_mode";
+    private String selectedInstrumentSeries = SPD20_ALL_SERIES;
     private final ArrayList<InstrumentSound> customInstrumentSounds = new ArrayList<>();
+    private final java.util.Map<String, ArrayList<InstrumentSound>> spd20InstrumentSeries =
+            new java.util.LinkedHashMap<>();
+    private boolean spd20DatabaseLoading;
     private boolean editMode = false;
     private boolean themeMode = false;
     private int kitIndex  = 1;   // Bank A's active kit number
@@ -1535,6 +1547,7 @@ public class MainActivity extends Activity {
     private void playPadSoundImmediate(int index, float velocityScale) {
         try {
             activePadFocus = index;
+            runOnUiThread(this::updateKitTelemetry);
             // Bank A: plays when bankMode is BANK_A or LAYER_AB
             if (bankMode != BANK_B) {
                 AudioEngine.SampleData sampleData = this.samples[index];
@@ -2354,15 +2367,21 @@ public class MainActivity extends Activity {
         setupMidi();
         getWindow().getDecorView().setSoundEffectsEnabled(false);
         this.prefs = getSharedPreferences(PREF_NAME, 0);
-        this.activeParameterMode = prefs.getInt("active_pad_parameter_mode", PARAMETER_PITCH);
-        if (activeParameterMode < PARAMETER_INSTRUMENT || activeParameterMode > PARAMETER_VOLUME) {
-            activeParameterMode = PARAMETER_PITCH;
+        boolean proModeControls = BuildConfig.FLAVOR.equals("pro");
+        this.activeParameterModePreferenceKey = proModeControls
+                ? "active_pad_parameter_mode_v2" : "active_pad_parameter_mode";
+        int defaultParameterMode = proModeControls ? PARAMETER_KIT : PARAMETER_PITCH;
+        this.activeParameterMode = prefs.getInt(activeParameterModePreferenceKey,
+                defaultParameterMode);
+        if (activeParameterMode < PARAMETER_INSTRUMENT || activeParameterMode > PARAMETER_KIT) {
+            activeParameterMode = defaultParameterMode;
         }
-        this.selectedInstrumentSeries = prefs.getString("instrument_series", "kick");
+        this.selectedInstrumentSeries = prefs.getString("instrument_series", SPD20_ALL_SERIES);
         loadCustomInstrumentSounds();
         // txtBrand auto-size to fit screen — no marquee scroll needed
         this.txtKitName = (TextView) findViewById(R.id.txtKitName);
         this.txtSelectedPad = (TextView) findViewById(R.id.txtSelectedPad);
+        this.txtKitTelemetry = (TextView) findViewById(R.id.txtKitTelemetry);
         this.txtMidiStatus = (TextView) findViewById(R.id.txtMidiStatus);
         this.txtMidiStatus.setText("MIDI status: disconnected");
         this.btnEditMode = (Button) findViewById(R.id.btnEditMode);
@@ -2375,6 +2394,11 @@ public class MainActivity extends Activity {
         this.btnEq = (Button) findViewById(R.id.btnEq);
         this.btnParameterMode = (Button) findViewById(R.id.btnParameterMode);
         this.btnInstrumentDatabase = (Button) findViewById(R.id.btnInstrumentDatabase);
+        this.btnModeKit = (Button) findViewById(R.id.btnModeKit);
+        this.btnModeInst = (Button) findViewById(R.id.btnModeInst);
+        this.btnModePitch = (Button) findViewById(R.id.btnModePitch);
+        this.btnModeVolume = (Button) findViewById(R.id.btnModeVolume);
+        this.btnModeExit = (Button) findViewById(R.id.btnModeExit);
         this.btnPadEdit = (Button) findViewById(R.id.btnPadEdit);
         // Velocity Sensitivity toggle button
         this.btnVelocity = (Button) findViewById(R.id.btnVelocity);
@@ -2579,10 +2603,15 @@ public class MainActivity extends Activity {
             this.btnCCCtrl.setOnClickListener(v -> showMidiCCControlDialog());
         }
         updateParameterModeButton();
-        if (this.btnParameterMode != null) {
+        if (btnModeKit != null) btnModeKit.setOnClickListener(v -> setActiveParameterMode(PARAMETER_KIT));
+        if (btnModeInst != null) btnModeInst.setOnClickListener(v -> activateInstrumentMode());
+        if (btnModePitch != null) btnModePitch.setOnClickListener(v -> setActiveParameterMode(PARAMETER_PITCH));
+        if (btnModeVolume != null) btnModeVolume.setOnClickListener(v -> setActiveParameterMode(PARAMETER_VOLUME));
+        if (btnModeExit != null) btnModeExit.setOnClickListener(v -> setActiveParameterMode(PARAMETER_KIT));
+        if (btnModeKit == null && this.btnParameterMode != null) {
             this.btnParameterMode.setOnClickListener(v -> showParameterModeDialog());
         }
-        if (this.btnInstrumentDatabase != null) {
+        if (btnModeInst == null && this.btnInstrumentDatabase != null) {
             this.btnInstrumentDatabase.setOnClickListener(v -> showInstrumentDatabase());
         }
         this.editMode = this.prefs.getBoolean(KEY_EDIT_MODE, false);
@@ -2954,6 +2983,10 @@ public class MainActivity extends Activity {
     }
 
     private void adjustActiveParameter(int amount) {
+        if (activeParameterMode == PARAMETER_KIT) {
+            changeKitBy(amount);
+            return;
+        }
         int pad = activePadFocus;
         if (pad < 0 || pad >= 8) return;
         selectedPad = pad;
@@ -2998,21 +3031,132 @@ public class MainActivity extends Activity {
         saveKitToMemory(kitIndex);
     }
 
+    private void stepPlusMinus(int direction) {
+        if (btnModeKit == null) {
+            changeKitBy(direction);
+        } else {
+            adjustActiveParameter(direction);
+        }
+    }
+
     private void updateParameterModeButton() {
-        if (btnParameterMode == null) return;
-        String label = activeParameterMode == PARAMETER_INSTRUMENT ? "INSTRUMENT"
-                : activeParameterMode == PARAMETER_VOLUME ? "VOLUME" : "PITCH";
-        btnParameterMode.setText("PARAM: " + label);
+        if (btnParameterMode != null) {
+            String label = activeParameterMode == PARAMETER_KIT ? "KIT CHANGE"
+                    : activeParameterMode == PARAMETER_INSTRUMENT ? "INSTRUMENT"
+                    : activeParameterMode == PARAMETER_VOLUME ? "VOLUME" : "PITCH";
+            btnParameterMode.setText("PARAM: " + label);
+        }
+        setToggleStyle(btnModeKit, activeParameterMode == PARAMETER_KIT
+                ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+        setToggleStyle(btnModeInst, activeParameterMode == PARAMETER_INSTRUMENT
+                ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+        setToggleStyle(btnModePitch, activeParameterMode == PARAMETER_PITCH
+                ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+        setToggleStyle(btnModeVolume, activeParameterMode == PARAMETER_VOLUME
+                ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+        if (btnModeInst != null) btnModeInst.setText("INST");
+        updateKitTelemetry();
+    }
+
+    private void setActiveParameterMode(int mode) {
+        if (mode < PARAMETER_INSTRUMENT || mode > PARAMETER_KIT) return;
+        activeParameterMode = mode;
+        prefs.edit().putInt(activeParameterModePreferenceKey, mode).apply();
+        updateParameterModeButton();
+    }
+
+    private void activateInstrumentMode() {
+        setActiveParameterMode(PARAMETER_INSTRUMENT);
+        ensureSPD20DatabaseLoaded(() -> {
+            if (activeParameterMode == PARAMETER_INSTRUMENT) showInstrumentSeriesMenu();
+        });
+    }
+
+    private void ensureSPD20DatabaseLoaded(Runnable onLoaded) {
+        if (!spd20InstrumentSeries.isEmpty()) {
+            onLoaded.run();
+            return;
+        }
+        if (spd20DatabaseLoading) return;
+        spd20DatabaseLoading = true;
+        android.app.ProgressDialog progress = android.app.ProgressDialog.show(
+                this, "Instrument database", "Loading SPD-20 sound series…", true, false);
+        kitLoadExecutor.execute(() -> {
+            try {
+                java.util.Map<String, java.util.List<java.io.File>> loaded =
+                        SPD20SoundDatabase.load(this);
+                runOnUiThread(() -> {
+                    spd20InstrumentSeries.clear();
+                    for (java.util.Map.Entry<String, java.util.List<java.io.File>> entry
+                            : loaded.entrySet()) {
+                        ArrayList<InstrumentSound> sounds = new ArrayList<>();
+                        for (java.io.File file : entry.getValue()) {
+                            sounds.add(new InstrumentSound(file.getName(), 0, Uri.fromFile(file)));
+                        }
+                        spd20InstrumentSeries.put(entry.getKey(), sounds);
+                    }
+                    spd20DatabaseLoading = false;
+                    progress.dismiss();
+                    updateKitTelemetry();
+                    onLoaded.run();
+                });
+            } catch (IOException error) {
+                Log.e(TAG, "Could not load the bundled SPD-20 instrument database", error);
+                runOnUiThread(() -> {
+                    spd20DatabaseLoading = false;
+                    progress.dismiss();
+                    Toast.makeText(this, "SPD-20 database could not be loaded",
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void showInstrumentSeriesMenu() {
+        if (btnModeInst == null) return;
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, btnModeInst);
+        menu.getMenu().add("All SPD-20 series").setOnMenuItemClickListener(item -> {
+            selectInstrumentSeries(SPD20_ALL_SERIES);
+            return true;
+        });
+        for (String series : spd20InstrumentSeries.keySet()) {
+            menu.getMenu().add(series).setOnMenuItemClickListener(item -> {
+                selectInstrumentSeries(series);
+                return true;
+            });
+        }
+        for (String series : BUILT_IN_INSTRUMENT_SERIES) {
+            menu.getMenu().add(series.toUpperCase(java.util.Locale.US))
+                    .setOnMenuItemClickListener(item -> {
+                        selectInstrumentSeries(series);
+                        return true;
+                    });
+        }
+        if (!customInstrumentSounds.isEmpty()) {
+            menu.getMenu().add("Imported WAVs").setOnMenuItemClickListener(item -> {
+                selectInstrumentSeries("Imported");
+                return true;
+            });
+        }
+        menu.getMenu().add("Import WAV series…").setOnMenuItemClickListener(item -> {
+            launchInstrumentSeriesPicker();
+            return true;
+        });
+        menu.show();
+    }
+
+    private void selectInstrumentSeries(String series) {
+        selectedInstrumentSeries = series;
+        prefs.edit().putString("instrument_series", series).apply();
+        updateKitTelemetry();
     }
 
     private void showParameterModeDialog() {
-        String[] modes = {"Instrument", "Pitch", "Volume"};
+        String[] modes = {"Instrument", "Pitch", "Volume", "Kit Change"};
         new AlertDialog.Builder(this)
                 .setTitle("Active Pad parameter")
                 .setSingleChoiceItems(modes, activeParameterMode, (dialog, which) -> {
-                    activeParameterMode = which;
-                    prefs.edit().putInt("active_pad_parameter_mode", which).apply();
-                    updateParameterModeButton();
+                    setActiveParameterMode(which);
                     dialog.dismiss();
                 })
                 .setNegativeButton("Cancel", null)
@@ -3059,6 +3203,15 @@ public class MainActivity extends Activity {
         if ("Imported".equals(series)) {
             return new ArrayList<>(customInstrumentSounds);
         }
+        if (SPD20_ALL_SERIES.equals(series)) {
+            ArrayList<InstrumentSound> all = new ArrayList<>();
+            for (ArrayList<InstrumentSound> sounds : spd20InstrumentSeries.values()) {
+                all.addAll(sounds);
+            }
+            return all;
+        }
+        ArrayList<InstrumentSound> spd20Sounds = spd20InstrumentSeries.get(series);
+        if (spd20Sounds != null) return new ArrayList<>(spd20Sounds);
         ArrayList<InstrumentSound> sounds = new ArrayList<>();
         for (int i = 1; i <= 25; i++) {
             String resourceName = series + (i == 1 ? "" : String.valueOf(i));
@@ -3072,6 +3225,41 @@ public class MainActivity extends Activity {
             }
         }
         return sounds;
+    }
+
+    private void updateKitTelemetry() {
+        if (txtKitTelemetry == null) return;
+        int pad = Math.max(0, Math.min(PAD_COUNT - 1, activePadFocus));
+        String mode;
+        String value;
+        boolean bankB = bankMode == BANK_B;
+        if (activeParameterMode == PARAMETER_KIT) {
+            mode = "Kit Change";
+            value = "Kit " + (bankB ? kitIndexB : kitIndex);
+        } else if (activeParameterMode == PARAMETER_INSTRUMENT) {
+            mode = "Instrument · " + selectedInstrumentSeries;
+            int rawId = bankB ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
+            Uri uri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
+            ArrayList<InstrumentSound> sounds = getInstrumentSounds(selectedInstrumentSeries);
+            int selected = -1;
+            for (int i = 0; i < sounds.size(); i++) {
+                InstrumentSound sound = sounds.get(i);
+                if ((sound.rawResourceId != 0 && sound.rawResourceId == rawId)
+                        || (sound.uri != null && sound.uri.equals(uri))) {
+                    selected = i;
+                    break;
+                }
+            }
+            value = selected < 0 ? "Unassigned" : (selected + 1) + "/" + sounds.size();
+        } else if (activeParameterMode == PARAMETER_VOLUME) {
+            mode = "Volume";
+            value = Math.round((bankB ? padVolumeB[pad] : padVolume[pad]) * 100f) + "%";
+        } else {
+            mode = "Pitch";
+            value = Math.round((bankB ? padPitchB[pad] : padPitch[pad]) * 100f) + "%";
+        }
+        txtKitTelemetry.setText("Parameter: " + mode + "\nPad: " + (pad + 1)
+                + "\nValue: " + value);
     }
 
     private void loadCustomInstrumentSounds() {
@@ -3223,6 +3411,7 @@ public class MainActivity extends Activity {
                 if (txtSelectedPad != null) {
                     txtSelectedPad.setText("Selected: PAD " + (targetPad + 1));
                 }
+                updateKitTelemetry();
                 saveKitToMemory(kitIndex);
                 Toast.makeText(this, sound.name + " loaded on PAD " + (targetPad + 1),
                         Toast.LENGTH_SHORT).show();
@@ -3272,6 +3461,7 @@ public class MainActivity extends Activity {
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
                 }
+                MainActivity.this.updateKitTelemetry();
             }
 
             @Override // android.widget.SeekBar.OnSeekBarChangeListener
@@ -3301,6 +3491,7 @@ public class MainActivity extends Activity {
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
                 }
+                MainActivity.this.updateKitTelemetry();
             }
 
             @Override // android.widget.SeekBar.OnSeekBarChangeListener
@@ -3631,6 +3822,7 @@ public class MainActivity extends Activity {
         } else {
             txtKitName.setText(currentKitName);
         }
+        updateKitTelemetry();
         if (toastMsg != null) Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show();
     }
 
@@ -3658,11 +3850,13 @@ public class MainActivity extends Activity {
             if (seekEqMid  != null) seekEqMid.setProgress(((int) (padEqMid[pad]  / 0.15f)) + 100);
             if (seekEqLow  != null) seekEqLow.setProgress(((int) (padEqLow[pad]  / 0.15f)) + 100);
             if (seekChokeGroup != null) seekChokeGroup.setProgress(padChokeGroup[pad]);
+            updateKitTelemetry();
         }
     }
 
     public void playPadSound(int index) {
         activePadFocus = index;
+        runOnUiThread(this::updateKitTelemetry);
         AudioEngine.SampleData sampleData = this.samples[index];
         if (sampleData == null) {
             Toast.makeText(this, "No WAV Selected!", 0).show();
@@ -3710,6 +3904,7 @@ public class MainActivity extends Activity {
                 MainActivity.this.lastHitTime[this.index] = now;
                 MainActivity.this.activePointerId[this.index] = pointerId;
                 MainActivity.this.activePadFocus = this.index;
+                MainActivity.this.updateKitTelemetry();
                 MainActivity.this.startPadLed(this.index);
                 if (MainActivity.this.themeMode) {
                     v.setPressed(true);
@@ -5311,6 +5506,7 @@ public class MainActivity extends Activity {
         this.currentKitNameB = this.prefs.getString("kit_name_B_" + this.kitIndexB, "KIT B:" + this.kitIndexB);
         if (this.bankMode == BANK_B) this.txtKitName.setText(this.currentKitNameB);
         else this.txtKitName.setText(this.currentKitName);
+        updateKitTelemetry();
         Log.i(TAG, "loadKitFromMemory: kitA=" + kitNo + " '" + this.currentKitName + "' kitB=" + this.kitIndexB + " '" + this.currentKitNameB + "'");
 
         for (int i = 0; i < 8; i++) {
@@ -6260,12 +6456,17 @@ public class MainActivity extends Activity {
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
                     v.setPressed(true);
-                    changeKitBy(direction);
+                    stepPlusMinus(direction);
+                    if (activeParameterMode != PARAMETER_KIT) return true;
                     kitRepeatRunnable = new Runnable() {
                         private int step = 0;
                         @Override public void run() {
+                            if (btnModeKit != null && activeParameterMode != PARAMETER_KIT) {
+                                kitRepeatRunnable = null;
+                                return;
+                            }
                             step++;
-                            changeKitBy(direction);
+                            stepPlusMinus(direction);
                             long delay = step < 5 ? 300L : step < 15 ? 120L : step < 30 ? 60L : 30L;
                             kitRepeatHandler.postDelayed(this, delay);
                         }
@@ -6275,7 +6476,9 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     v.setPressed(false);
-                    kitRepeatHandler.removeCallbacks(kitRepeatRunnable);
+                    if (kitRepeatRunnable != null) {
+                        kitRepeatHandler.removeCallbacks(kitRepeatRunnable);
+                    }
                     kitRepeatRunnable = null;
                     return true;
             }

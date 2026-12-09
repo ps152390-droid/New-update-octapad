@@ -2,4 +2,10 @@
 <resources>
     <item name="btnParameterMode" type="id" />
     <item name="btnInstrumentDatabase" type="id" />
+    <item name="btnModeKit" type="id" />
+    <item name="btnModeInst" type="id" />
+    <item name="btnModePitch" type="id" />
+    <item name="btnModeVolume" type="id" />
+    <item name="btnModeExit" type="id" />
+    <item name="txtKitTelemetry" type="id" />
 </resources>

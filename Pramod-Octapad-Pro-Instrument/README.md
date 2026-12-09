@@ -6,11 +6,15 @@ Standalone copy of the `gradle_build` Pro flavor. Its Android application ID is
 
 ## Active Pad parameters
 
-Tap **PARAM** to choose Instrument, Pitch, or Volume. The shared `-` and `+`
-buttons affect only the active pad in the selected bank; A+B mode applies the
-change to that pad in both banks. **INSTRUMENT DB** opens the bundled sound
-series (Chat, Clap, Crash, Kick, OHat, Rim, Snare, and Tom) and can import a
-folder of WAV files. Sound assignments are saved with the current kit and bank.
+The `-` and `+` buttons are shared controls. They start in **Kit Change** mode;
+choose **INST**, **PITCH**, or **VOL** to edit only the active pad, and use
+**EXIT** to return to kit changes. **INST** opens a series picker with all 621
+bundled SPD-20 WAVs, grouped by series, plus the existing built-in series and
+folder import. The first SPD-20 database load extracts about 48 MB into app
+storage. The LCD shows the active mode, pad, and value beside the kit name.
+Edits remain scoped to the current pad and selected bank; A+B applies to that
+pad in both banks. The bundled 25 preset definitions stay unchanged; pad edits
+are persisted separately in per-kit preferences.
 
 ## Firebase and Actions build
 
