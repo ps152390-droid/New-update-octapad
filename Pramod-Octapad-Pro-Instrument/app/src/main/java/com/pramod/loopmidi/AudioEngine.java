@@ -75,6 +75,8 @@ public class AudioEngine {
     private native void nativeStopAll();
     private native void nativeStopPad(int padIndex);
     private native void nativeUpdatePadPitch(int padIndex, float pitch);
+    private native void nativeUpdatePadDelay(int padIndex, boolean delayOn,
+                                             float delayMs, float delayLevel);
     private native void nativeReleasePad(int padIndex, float releaseMs);
     // Restart the Oboe stream with new device-native parameters (called when
     // the audio output device changes, e.g. earphone plug/unplug).
@@ -482,6 +484,16 @@ public class AudioEngine {
             nativeUpdatePadPitch(padIndex, Math.max(0.1f, Math.min(8.0f, pitch)));
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "nativeUpdatePadPitch missing", e);
+        }
+    }
+
+    public void updatePadDelay(int padIndex, boolean delayOn, float delayMs, float delayLevel) {
+        if (!nativeAvailable) return;
+        try {
+            nativeUpdatePadDelay(padIndex, delayOn, Math.max(0f, delayMs),
+                    Math.max(0f, Math.min(1f, delayLevel)));
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeUpdatePadDelay missing", e);
         }
     }
 

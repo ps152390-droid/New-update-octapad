@@ -1828,6 +1828,7 @@ public class MainActivity extends Activity {
         }
 
         if (action.startsWith("pitch")) syncPadPitchToAudioEngine(pad);
+        if (action.startsWith("delay")) syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
         runOnUiThread(() -> {
             if (pad == selectedPad) refreshSeekBarsForCurrentBankAndPad();
@@ -1877,6 +1878,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (action.startsWith("pitch")) syncPadPitchToAudioEngine(pad);
+        if (action.startsWith("delay")) syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
         runOnUiThread(() -> {
             selectedPad = pad;
@@ -3047,6 +3049,7 @@ public class MainActivity extends Activity {
             String label = "1/" + division + (division == selected ? " *" : "");
             menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
                 prefs.edit().putInt("pad_delay_bpm_division", division).apply();
+                syncAllPadDelaysToAudioEngine();
                 updatePadEffectToggleButtons();
                 updateAllSeekBarPercentageValues();
                 updateKitTelemetry();
@@ -3072,6 +3075,7 @@ public class MainActivity extends Activity {
             }
             editor.apply();
         }
+        syncAllPadDelaysToAudioEngine();
         updateAllSeekBarPercentageValues();
         updateKitTelemetry();
     }
@@ -3162,6 +3166,7 @@ public class MainActivity extends Activity {
             }
         }
         seekDelayTime.setProgress(progress);
+        syncPadDelayToAudioEngine(pad);
         updateKitTelemetry();
         saveKitToMemory(kitIndex);
     }
@@ -3205,6 +3210,28 @@ public class MainActivity extends Activity {
         }
         if (bankMode != BANK_A) {
             audioEngine.updatePadPitch(pad + 8, padPitchB[pad] * drumMasterPitch);
+        }
+    }
+
+    private void syncPadDelayToAudioEngine(int pad) {
+        if (audioEngine == null || pad < 0 || pad >= PAD_COUNT) return;
+        if (bankMode != BANK_B) {
+            audioEngine.updatePadDelay(pad, padDelayOn[pad],
+                    getPadDelayTimeMs(pad, false), padDelayLevel[pad]);
+        }
+        if (bankMode != BANK_A) {
+            audioEngine.updatePadDelay(pad + 8, padDelayOnB[pad],
+                    getPadDelayTimeMs(pad, true), padDelayLevelB[pad]);
+        }
+    }
+
+    private void syncAllPadDelaysToAudioEngine() {
+        if (audioEngine == null) return;
+        for (int pad = 0; pad < PAD_COUNT; pad++) {
+            audioEngine.updatePadDelay(pad, padDelayOn[pad],
+                    getPadDelayTimeMs(pad, false), padDelayLevel[pad]);
+            audioEngine.updatePadDelay(pad + 8, padDelayOnB[pad],
+                    getPadDelayTimeMs(pad, true), padDelayLevelB[pad]);
         }
     }
 
@@ -3349,6 +3376,7 @@ public class MainActivity extends Activity {
         if (pad < 0 || pad >= PAD_COUNT) return;
         if (bankMode != BANK_B) padDelayOn[pad] = enabled;
         if (bankMode != BANK_A) padDelayOnB[pad] = enabled;
+        syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
         updatePadEffectToggleButtons();
         refreshActivePadDelayCheck();
@@ -3973,6 +4001,7 @@ public class MainActivity extends Activity {
                             MainActivity.this.padDelayTimeB[MainActivity.this.selectedPad] = progress;
                         }
                     }
+                    MainActivity.this.syncPadDelayToAudioEngine(MainActivity.this.selectedPad);
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
                 }
@@ -4001,6 +4030,7 @@ public class MainActivity extends Activity {
                             MainActivity.this.padDelayLevelB[MainActivity.this.selectedPad] = progress / 100.0f;
                         }
                     }
+                    MainActivity.this.syncPadDelayToAudioEngine(MainActivity.this.selectedPad);
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
                 }
