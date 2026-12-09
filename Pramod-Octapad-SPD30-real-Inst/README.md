@@ -5,8 +5,9 @@ is `com.pramod.octapadspd30.real.inst`; Java classes retain the existing
 `com.pramod.loopmidi` namespace so the copied runtime and resource references
 remain unchanged.
 
-The `pro` flavor uses the same `allowedApps/pro` Firebase access as Octapad Pro
-and bundles drum sounds only. Loop audio assets are not included.
+The `pro` flavor requires the separate `allowedApps/spd30Instrument` Firebase
+grant. It bundles the SPD-20 instrument-series database and drum sounds; loop
+audio assets are not included.
 
 ## Active Pad parameters
 

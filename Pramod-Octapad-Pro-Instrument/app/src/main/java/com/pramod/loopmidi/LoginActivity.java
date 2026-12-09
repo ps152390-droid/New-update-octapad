@@ -229,7 +229,9 @@ public class LoginActivity extends Activity {
                 DataSnapshot appsSnap = snapshot.child("allowedApps");
                 boolean requiresExplicitGrant = BuildConfig.FLAVOR.equals("pro");
                 if (appsSnap.exists() || requiresExplicitGrant) {
-                    Boolean allowed = appsSnap.child(BuildConfig.FLAVOR).getValue(Boolean.class);
+                    Boolean allowed = BuildConfig.FLAVOR.equals("pro")
+                            ? appsSnap.child("proInstrument").getValue(Boolean.class)
+                            : appsSnap.child(BuildConfig.FLAVOR).getValue(Boolean.class);
                     if (allowed == null || !allowed) {
                         runOnUiThread(() -> {
                             if (txtLoginStatus != null)

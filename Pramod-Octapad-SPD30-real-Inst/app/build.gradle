@@ -74,6 +74,7 @@ android {
             assets.srcDirs = []
         }
         pro {
+            assets.srcDirs += ['src/main/assets']
             res.srcDirs += ['src/drum_sounds']
         }
     }

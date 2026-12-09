@@ -4,6 +4,9 @@ Standalone copy of the `gradle_build` Pro flavor. Its Android application ID is
 `com.pramod.octapadpro.real.inst`; Java classes retain the original
 `com.pramod.loopmidi` namespace.
 
+The instrument APK requires the separate `allowedApps/proInstrument` Firebase
+grant.
+
 ## Active Pad parameters
 
 The kit number is shared by Banks A and B. Pad instruments, pitch, volume, and
