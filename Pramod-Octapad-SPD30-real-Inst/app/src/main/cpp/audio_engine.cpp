@@ -25,7 +25,6 @@ static const int DRUM_VOICES     = 24;  // voices 16-39 : drum/pad hits  (short,
 static const int NUM_VOICES      = LOOP_VOICES + DRUM_VOICES;
 // 4 seconds @ 96 kHz — safe for both 44100 and 48000 native rates
 static const int DELAY_BUF_SIZE  = 192000;
-static const int MAX_DELAY_TAIL_REPEATS = 8;
 static const int CMD_QUEUE_SIZE  = 128;    // lock-free ring buffer capacity
 static const int SYN_HOP        = 256;   // OLA synthesis hop size
 // Roland SPD-20 Pro-style delay: multiple decaying repeats instead of a single
@@ -156,9 +155,6 @@ struct Voice {
     bool    delayOn    = false;
     float   delayLevel = 0.f;
     int     delayOffset= 0;
-    int     delayFreshFrames = 0;
-    int     delayTailFramesRemaining = 0;
-    bool    sourceEnded = false;
     // 3-band tone EQ (low-shelf/mid-peak/high-shelf) — shapes the dry hit AND,
     // since the delay buffer stores the post-EQ output, the echoes too.
     // Separate filter state per channel so L and R retain their stereo image.
@@ -598,81 +594,64 @@ public:
                 float rGain = (panV >= 0.f) ? 1.f : (1.f + panV);
 
                 for (int i = 0; i < numFrames; i++) {
-                    bool sourceEndedAtFrameStart = v.sourceEnded;
-                    float sampL = 0.f;
-                    float sampR = 0.f;
-                    bool hasSourceFrame = false;
+                    float fpos = (float)v.position + v.pitchAcc;
+                    int   ipos = (int)fpos;
+                    float frac = fpos - ipos;
 
-                    if (!v.sourceEnded) {
-                        float fpos = (float)v.position + v.pitchAcc;
-                        int ipos = (int)fpos;
-                        float frac = fpos - ipos;
-                        if ((size_t)ipos < numFrmPb) {
-                            float s0L = pb.pcm[(size_t)ipos * ch];
-                            float s0R = (ch > 1) ? pb.pcm[(size_t)ipos * ch + 1] : s0L;
-                            float s1L = ((size_t)(ipos + 1) < numFrmPb)
-                                    ? pb.pcm[(size_t)(ipos + 1) * ch] : 0.f;
-                            float s1R = (ch > 1 && (size_t)(ipos + 1) < numFrmPb)
-                                    ? pb.pcm[(size_t)(ipos + 1) * ch + 1] : s1L;
-                            sampL = s0L + frac * (s1L - s0L);
-                            sampR = s0R + frac * (s1R - s0R);
-                            hasSourceFrame = true;
-
-                            if (!v.releasing) {
-                                v.envGain = std::min(1.f, v.envGain + v.attackRate);
-                            } else {
-                                v.envGain -= v.releaseRate;
-                                if (v.envGain <= 0.f) {
-                                    sampL = sampR = 0.f;
-                                    v.sourceEnded = true;
-                                    v.position = numFrmPb;
-                                }
-                            }
-                            if (!v.sourceEnded) {
-                                sampL *= vol * v.envGain;
-                                sampR *= vol * v.envGain;
-                            }
-
-                            if (!v.sourceEnded && v.eqOn) {
-                                sampL = biquadProcess(v.eqLowC, v.eqLowSL, sampL);
-                                sampL = biquadProcess(v.eqMidC, v.eqMidSL, sampL);
-                                sampL = biquadProcess(v.eqHighC, v.eqHighSL, sampL);
-                                sampR = biquadProcess(v.eqLowC, v.eqLowSR, sampR);
-                                sampR = biquadProcess(v.eqMidC, v.eqMidSR, sampR);
-                                sampR = biquadProcess(v.eqHighC, v.eqHighSR, sampR);
-                            }
-
-                            if (!v.sourceEnded) {
-                                v.pitchAcc += rate - 1.f;
-                                int extra = (int)v.pitchAcc;
-                                v.pitchAcc -= extra;
-                                v.position += 1 + extra;
-                                if (v.position >= numFrmPb) v.sourceEnded = true;
-                            }
-                        } else {
-                            v.sourceEnded = true;
-                            v.position = numFrmPb;
-                        }
-
-                        if (v.sourceEnded && v.delayOn && v.delayOffset > 0
-                                && v.delayLevel > 0.f) {
-                            v.delayTailFramesRemaining = std::min(
-                                    DELAY_BUF_SIZE - 1,
-                                    v.delayOffset * MAX_DELAY_TAIL_REPEATS);
-                        }
+                    if ((size_t)ipos >= numFrmPb) {
+                        v.active.store(false, std::memory_order_relaxed);
+                        break;
                     }
 
-                    int dw = delayWrite[vi];
-                    float sampMono = (sampL + sampR) * 0.5f;
+                    // Read interleaved stereo (or mono) sample pair at frame ipos
+                    float s0L = pb.pcm[(size_t)ipos * ch];
+                    float s0R = (ch > 1) ? pb.pcm[(size_t)ipos * ch + 1] : s0L;
+                    float s1L = ((size_t)(ipos + 1) < numFrmPb) ? pb.pcm[(size_t)(ipos + 1) * ch]     : 0.f;
+                    float s1R = (ch > 1 && (size_t)(ipos + 1) < numFrmPb)
+                                    ? pb.pcm[(size_t)(ipos + 1) * ch + 1] : s1L;
+                    float sampL = s0L + frac * (s1L - s0L);
+                    float sampR = s0R + frac * (s1R - s0R);
+
+                    // Envelope
+                    if (!v.releasing) {
+                        v.envGain = std::min(1.f, v.envGain + v.attackRate);
+                    } else {
+                        v.envGain -= v.releaseRate;
+                        if (v.envGain <= 0.f) {
+                            v.active.store(false, std::memory_order_relaxed);
+                            break;
+                        }
+                    }
+                    float ev = vol * v.envGain;
+                    sampL *= ev;
+                    sampR *= ev;
+
+                    // 3-band tone EQ — separate biquad state per channel so L/R
+                    // retain their independent filter history (preserves stereo image).
+                    if (v.eqOn) {
+                        sampL = biquadProcess(v.eqLowC,  v.eqLowSL,  sampL);
+                        sampL = biquadProcess(v.eqMidC,  v.eqMidSL,  sampL);
+                        sampL = biquadProcess(v.eqHighC, v.eqHighSL, sampL);
+                        sampR = biquadProcess(v.eqLowC,  v.eqLowSR,  sampR);
+                        sampR = biquadProcess(v.eqMidC,  v.eqMidSR,  sampR);
+                        sampR = biquadProcess(v.eqHighC, v.eqHighSR, sampR);
+                    }
+
+                    // Delay: write mono mix (L+R)/2 to delay line so the delay
+                    // buffer size stays at its current single-channel allocation.
+                    // Echo is added equally to both output channels — musically correct.
+                    int   dw        = delayWrite[vi];
+                    float sampMono  = (sampL + sampR) * 0.5f;
+                    delayBuf[vi][(dw + i) % DELAY_BUF_SIZE] = sampMono;
+
                     float echoMono = 0.f;
-                    if (v.delayOn && v.delayOffset > 0
-                            && v.delayFreshFrames >= v.delayOffset) {
+                    if (v.delayOn && v.delayOffset > 0 && v.delayOffset < DELAY_BUF_SIZE) {
                         int ri = ((dw + i - v.delayOffset) % DELAY_BUF_SIZE
                                   + DELAY_BUF_SIZE) % DELAY_BUF_SIZE;
                         echoMono = delayBuf[vi][ri] * v.delayLevel;
                     }
-                    delayBuf[vi][(dw + i) % DELAY_BUF_SIZE] = sampMono + echoMono;
 
+                    // Mix to output — apply pan law to L/R (mono output: pan ignored).
                     if (nCh == 2) {
                         out[2 * i]     += (sampL + echoMono) * lGain;
                         out[2 * i + 1] += (sampR + echoMono) * rGain;
@@ -680,21 +659,12 @@ public:
                         out[i] += sampMono + echoMono;
                     }
 
-                    if (v.delayFreshFrames < DELAY_BUF_SIZE) v.delayFreshFrames++;
-                    if (sourceEndedAtFrameStart) {
-                        if (v.delayTailFramesRemaining > 0) {
-                            v.delayTailFramesRemaining--;
-                        }
-                        if (v.delayTailFramesRemaining <= 0) {
-                            v.active.store(false, std::memory_order_relaxed);
-                            break;
-                        }
-                    } else if (v.sourceEnded && !hasSourceFrame
-                            && v.delayTailFramesRemaining <= 0) {
-                        v.active.store(false, std::memory_order_relaxed);
-                        break;
-                    } else if (v.sourceEnded && v.delayTailFramesRemaining <= 0
-                            && (!v.delayOn || v.delayOffset <= 0 || v.delayLevel <= 0.f)) {
+                    // Advance position (in frames) by combined speed×pitch rate
+                    v.pitchAcc += rate - 1.f;
+                    int extra = (int)v.pitchAcc;
+                    v.pitchAcc -= extra;
+                    v.position += 1 + extra;
+                    if (v.position >= numFrmPb) {
                         v.active.store(false, std::memory_order_relaxed);
                         break;
                     }
@@ -852,9 +822,6 @@ public:
             // Use actual sampleRate for delay offset calculation (not hardcoded 44.1)
             v.delayOffset = c.delayOn ? (int)(c.delayMs * (sampleRate / 1000.0f)) : 0;
             if (v.delayOffset >= DELAY_BUF_SIZE) v.delayOffset = DELAY_BUF_SIZE - 1;
-            v.delayFreshFrames = 0;
-            v.delayTailFramesRemaining = 0;
-            v.sourceEnded = false;
 
             // 3-band EQ: low-shelf @150Hz, mid-peak @1kHz (Q=0.9), high-shelf @6kHz.
             // Coefficients only need recomputing once per note-on (not per-sample).
@@ -960,15 +927,6 @@ public:
                 dv.delayOffset = c.delayOn
                         ? (int)(c.delayMs * (sampleRate / 1000.f)) : 0;
                 if (dv.delayOffset >= DELAY_BUF_SIZE) dv.delayOffset = DELAY_BUF_SIZE - 1;
-                if (dv.sourceEnded) {
-                    dv.delayTailFramesRemaining = c.delayOn && dv.delayOffset > 0
-                            && dv.delayLevel > 0.f
-                            ? std::min(DELAY_BUF_SIZE - 1,
-                                    dv.delayOffset * MAX_DELAY_TAIL_REPEATS) : 0;
-                    if (dv.delayTailFramesRemaining == 0) {
-                        dv.active.store(false, std::memory_order_relaxed);
-                    }
-                }
             }
             break;
         }
