@@ -8,5 +8,7 @@
     <item name="btnModeVolume" type="id" />
     <item name="btnModeExit" type="id" />
     <item name="btnDelayMode" type="id" />
+    <item name="btnDecayMode" type="id" />
+    <item name="chkDecay" type="id" />
     <item name="txtKitTelemetry" type="id" />
 </resources>

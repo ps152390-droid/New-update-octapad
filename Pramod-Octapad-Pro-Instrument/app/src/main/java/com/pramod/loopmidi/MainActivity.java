@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
     private Button btnModeVolume;
     private Button btnModeExit;
     private Button btnDelayMode;
+    private Button btnDecayMode;
     private Button btnPadEdit;
     private PadThemeCustomizer themeCustomizer;
     private Button btnLoadKit;
@@ -129,6 +130,7 @@ public class MainActivity extends Activity {
     private Button btnRenameKit;
     private Button btnSaveKit;
     private CheckBox chkDelay;
+    private CheckBox chkDecay;
     private View fxControlBar;
     private volatile boolean isVisible;
     // Velocity Sensitivity: when ON, MIDI velocity (0-127) scales the hit volume
@@ -259,6 +261,8 @@ public class MainActivity extends Activity {
     private boolean[] padDelayOn = new boolean[8];
     private float[] padDelayTime = new float[8];
     private float[] padDelayLevel = new float[8];
+    private boolean[] padDecayOn = new boolean[8];
+    private float[] padDecayMs = new float[8];
     private float[] padEqHigh = new float[8];
     private float[] padEqMid = new float[8];
     private float[] padEqLow = new float[8];
@@ -275,7 +279,6 @@ public class MainActivity extends Activity {
     private volatile int activePadFocus = 0;
     private int activeParameterMode = PARAMETER_KIT;
     private String activeParameterModePreferenceKey = "active_pad_parameter_mode";
-    private boolean delayParameterMode;
     private String selectedInstrumentSeries = SPD20_ALL_SERIES;
     private final ArrayList<InstrumentSound> customInstrumentSounds = new ArrayList<>();
     private final java.util.Map<String, ArrayList<InstrumentSound>> spd20InstrumentSeries =
@@ -327,6 +330,8 @@ public class MainActivity extends Activity {
     private boolean[] padDelayOnB      = new boolean[8];
     private float[] padDelayTimeB      = new float[]{150f,150f,150f,150f,150f,150f,150f,150f};
     private float[] padDelayLevelB     = new float[]{0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};
+    private boolean[] padDecayOnB      = new boolean[8];
+    private float[] padDecayMsB        = new float[]{150f,150f,150f,150f,150f,150f,150f,150f};
     private float[] padEqHighB         = new float[8];
     private float[] padEqMidB          = new float[8];
     private float[] padEqLowB          = new float[8];
@@ -755,21 +760,26 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * Handle MIDI Note-Off.
-     *
-     * Intentionally a no-op: pads here are one-shot hits that must ring out
-     * fully once triggered, exactly like a finger tap. A MIDI pad controller
-     * sends Note-Off almost immediately after Note-On (as soon as the
-     * physical pad is released) — that is normal and NOT a signal to cut the
-     * sample, but this previously called audioEngine.stopPad() unconditionally
-     * on every Note-Off, which chopped off drum-roll hits and any pad with a
-     * longer sample as soon as the controller released. Only happened over
-     * MIDI since touch input has no separate "release" event — same root
-     * cause and fix as LoopsActivity.handleMidiNoteOff().
-     */
+    /** A note-off only releases pads where the user enabled Decay. */
     public void handleMidiNoteOff(byte note) {
-        // No-op — see javadoc above.
+        if (!isVisible) return;
+        int noteValue = note & 0xFF;
+        for (int pad = 0; pad < midiNoteMap.length; pad++) {
+            if (midiNoteMap[pad] == noteValue) {
+                releasePadDecay(pad);
+                return;
+            }
+        }
+    }
+
+    private void releasePadDecay(int pad) {
+        if (audioEngine == null || pad < 0 || pad >= PAD_COUNT) return;
+        if (bankMode != BANK_B && padDecayOn[pad]) {
+            audioEngine.releasePad(pad, Math.round(padDecayMs[pad]));
+        }
+        if (bankMode != BANK_A && padDecayOnB[pad]) {
+            audioEngine.releasePad(pad + 8, Math.round(padDecayMsB[pad]));
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1535,7 +1545,6 @@ public class MainActivity extends Activity {
     private void playPadSoundImmediate(int index, float velocityScale) {
         try {
             activePadFocus = index;
-            ensureSelectedPadDelayEnabled(index);
             runOnUiThread(this::updateKitTelemetry);
             // Bank A: plays when bankMode is BANK_A or LAYER_AB
             if (bankMode != BANK_B) {
@@ -1548,7 +1557,8 @@ public class MainActivity extends Activity {
                     this.audioEngine.playSample(index, sampleData, vol, 1.0f, this.padPitch[index] * this.drumMasterPitch, 0,
                         this.padDelayOn[index], this.padDelayTime[index], this.padDelayLevel[index],
                         this.padEqLow[index], this.padEqMid[index], this.padEqHigh[index],
-                        this.padChokeGroup[index], 0.0f, 0.0f, this.padPan[index]);
+                        this.padChokeGroup[index], this.padDecayOn[index] ? this.padDecayMs[index] : 0.0f,
+                        0.0f, this.padPan[index]);
                 }
             }
             // Bank B: plays when bankMode is BANK_B or LAYER_AB — uses voice slots 8-15
@@ -1559,7 +1569,8 @@ public class MainActivity extends Activity {
                     this.audioEngine.playSample(index + 8, sampleDataB, volB, 1.0f, this.padPitchB[index] * this.drumMasterPitch, 0,
                         this.padDelayOnB[index], this.padDelayTimeB[index], this.padDelayLevelB[index],
                         this.padEqLowB[index], this.padEqMidB[index], this.padEqHighB[index],
-                        this.padChokeGroupB[index], 0.0f, 0.0f, this.padPanB[index]);
+                        this.padChokeGroupB[index], this.padDecayOnB[index] ? this.padDecayMsB[index] : 0.0f,
+                        0.0f, this.padPanB[index]);
                 }
             }
             postActivePadFocusUi(index);
@@ -1767,10 +1778,14 @@ public class MainActivity extends Activity {
         editor.putFloat("kit_" + kitIndex + "_pitch_" + pad, padPitch[pad]);
         editor.putBoolean("kit_" + kitIndex + "_dlyon_" + pad, padDelayOn[pad]);
         editor.putFloat("kit_" + kitIndex + "_dlyt_" + pad, padDelayTime[pad]);
+        editor.putBoolean("kit_" + kitIndex + "_decayon_" + pad, padDecayOn[pad]);
+        editor.putFloat("kit_" + kitIndex + "_decayms_" + pad, padDecayMs[pad]);
         editor.putFloat("kit_" + kitIndexB + "_B_vol_" + pad, padVolumeB[pad]);
         editor.putFloat("kit_" + kitIndexB + "_B_pitch_" + pad, padPitchB[pad]);
         editor.putBoolean("kit_" + kitIndexB + "_B_dlyon_" + pad, padDelayOnB[pad]);
         editor.putFloat("kit_" + kitIndexB + "_B_dlyt_" + pad, padDelayTimeB[pad]);
+        editor.putBoolean("kit_" + kitIndexB + "_B_decayon_" + pad, padDecayOnB[pad]);
+        editor.putFloat("kit_" + kitIndexB + "_B_decayms_" + pad, padDecayMsB[pad]);
         editor.apply();
     }
 
@@ -1933,6 +1948,8 @@ public class MainActivity extends Activity {
                         pad.setPressed(true);
                         pad.postDelayed(() -> pad.setPressed(false), 100L);
                     }
+                } else if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                    releasePadDecay(padIndex);
                 }
                 if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
                         || event.getAction() == android.view.KeyEvent.ACTION_UP) {
@@ -2519,7 +2536,6 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSoundEffectsEnabled(false);
         this.prefs = getSharedPreferences(PREF_NAME, 0);
         boolean proModeControls = BuildConfig.FLAVOR.equals("pro");
-        this.delayParameterMode = prefs.getBoolean("active_pad_delay_mode", false);
         this.activeParameterModePreferenceKey = proModeControls
                 ? "active_pad_parameter_mode_v2" : "active_pad_parameter_mode";
         int defaultParameterMode = proModeControls ? PARAMETER_KIT : PARAMETER_PITCH;
@@ -2556,6 +2572,7 @@ public class MainActivity extends Activity {
         this.btnModeVolume = (Button) findViewById(R.id.btnModeVolume);
         this.btnModeExit = (Button) findViewById(R.id.btnModeExit);
         this.btnDelayMode = (Button) findViewById(R.id.btnDelayMode);
+        this.btnDecayMode = (Button) findViewById(R.id.btnDecayMode);
         this.btnPadEdit = (Button) findViewById(R.id.btnPadEdit);
         // Velocity Sensitivity toggle button
         this.btnVelocity = (Button) findViewById(R.id.btnVelocity);
@@ -2711,6 +2728,7 @@ public class MainActivity extends Activity {
         // ─────────────────────────────────────────────────────────────────────
 
         this.chkDelay = (CheckBox) findViewById(R.id.chkDelay);
+        this.chkDecay = (CheckBox) findViewById(R.id.chkDecay);
         AudioEngine audioEngine = new AudioEngine(this);
         this.audioEngine = audioEngine;
         audioEngine.start();
@@ -2766,8 +2784,16 @@ public class MainActivity extends Activity {
         if (btnModeVolume != null) btnModeVolume.setOnClickListener(v -> setActiveParameterMode(PARAMETER_VOLUME));
         if (btnModeExit != null) btnModeExit.setOnClickListener(v -> setActiveParameterMode(PARAMETER_KIT));
         if (btnDelayMode != null) {
-            btnDelayMode.setOnClickListener(v -> setDelayParameterMode(!delayParameterMode));
-            updateDelayParameterModeButton();
+            btnDelayMode.setOnClickListener(v -> setSelectedPadDelayEnabled(!getSelectedPadDelayEnabled()));
+        }
+        if (btnDecayMode != null) {
+            btnDecayMode.setOnClickListener(v -> setSelectedPadDecayEnabled(!getSelectedPadDecayEnabled()));
+        }
+        if (chkDelay != null) {
+            chkDelay.setOnClickListener(v -> setSelectedPadDelayEnabled(chkDelay.isChecked()));
+        }
+        if (chkDecay != null) {
+            chkDecay.setOnClickListener(v -> setSelectedPadDecayEnabled(chkDecay.isChecked()));
         }
         if (btnModeKit == null && this.btnParameterMode != null) {
             this.btnParameterMode.setOnClickListener(v -> showParameterModeDialog());
@@ -2885,6 +2911,8 @@ public class MainActivity extends Activity {
             this.padDelayOn[i] = false;
             this.padDelayTime[i] = 150.0f;
             this.padDelayLevel[i] = 0.5f;
+            this.padDecayOn[i] = false;
+            this.padDecayMs[i] = 150.0f;
             this.padEqHigh[i] = 0.0f;
             this.padEqMid[i] = 0.0f;
             this.padEqLow[i] = 0.0f;
@@ -2921,14 +2949,20 @@ public class MainActivity extends Activity {
         valueView.setText(percent + "%");
     }
 
+    private void updateTimeValue(SeekBar seekBar, TextView valueView) {
+        if (seekBar != null && valueView != null) {
+            valueView.setText(seekBar.getProgress() + " ms");
+        }
+    }
+
     private void updateAllSeekBarPercentageValues() {
         updateSeekBarPercentageValue(this.seekVolume, this.txtVolumeValue);
         updateSeekBarPercentageValue(this.seekPitch, this.txtPitchValue);
         updateSeekBarPercentageValue(this.seekMasterVolume, this.txtMasterVolumeValue);
         updateSeekBarPercentageValue(this.seekMasterPitch, this.txtMasterPitchValue);
         updateSeekBarPercentageValue(this.seekAttack, this.txtAttackValue);
-        updateSeekBarPercentageValue(this.seekRelease, this.txtReleaseValue);
-        updateSeekBarPercentageValue(this.seekDelayTime, this.txtDelayTimeValue);
+        updateTimeValue(this.seekRelease, this.txtReleaseValue);
+        updateTimeValue(this.seekDelayTime, this.txtDelayTimeValue);
         updateSeekBarPercentageValue(this.seekDelayLevel, this.txtDelayLevelValue);
         updateSeekBarPercentageValue(this.seekEqHigh, this.txtEqHighValue);
         updateSeekBarPercentageValue(this.seekEqMid, this.txtEqMidValue);
@@ -3033,8 +3067,6 @@ public class MainActivity extends Activity {
         int delta = direction * amount;
         if (btnModeKit == null) {
             changeKitBy(delta);
-        } else if (delayParameterMode) {
-            adjustDelayTime(delta);
         } else if (activeParameterMode == PARAMETER_KIT) {
             changeKitBy(delta);
         } else {
@@ -3058,7 +3090,7 @@ public class MainActivity extends Activity {
         setToggleStyle(btnModeVolume, activeParameterMode == PARAMETER_VOLUME
                 ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
         if (btnModeInst != null) btnModeInst.setText("INST");
-        updateDelayParameterModeButton();
+        updatePadEffectToggleButtons();
         updateKitTelemetry();
     }
 
@@ -3069,39 +3101,56 @@ public class MainActivity extends Activity {
         updateParameterModeButton();
     }
 
-    private void setDelayParameterMode(boolean enabled) {
-        delayParameterMode = enabled;
-        prefs.edit().putBoolean("active_pad_delay_mode", enabled).apply();
-        updateDelayParameterModeButton();
+    private boolean getSelectedPadDelayEnabled() {
+        return bankMode == BANK_B ? padDelayOnB[selectedPad]
+                : bankMode == LAYER_AB
+                ? padDelayOn[selectedPad] || padDelayOnB[selectedPad]
+                : padDelayOn[selectedPad];
+    }
+
+    private boolean getSelectedPadDecayEnabled() {
+        return bankMode == BANK_B ? padDecayOnB[selectedPad]
+                : bankMode == LAYER_AB
+                ? padDecayOn[selectedPad] || padDecayOnB[selectedPad]
+                : padDecayOn[selectedPad];
+    }
+
+    private void updatePadEffectToggleButtons() {
+        boolean delayEnabled = getSelectedPadDelayEnabled();
+        boolean decayEnabled = getSelectedPadDecayEnabled();
+        if (btnDelayMode != null) {
+            btnDelayMode.setText(delayEnabled ? "DLY ON" : "DLY");
+            setToggleStyle(btnDelayMode, delayEnabled
+                    ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+        }
+        if (btnDecayMode != null) {
+            btnDecayMode.setText(decayEnabled ? "DECAY ON" : "DECAY");
+            setToggleStyle(btnDecayMode, decayEnabled
+                    ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+        }
+        if (chkDelay != null && chkDelay.isChecked() != delayEnabled) chkDelay.setChecked(delayEnabled);
+        if (chkDecay != null && chkDecay.isChecked() != decayEnabled) chkDecay.setChecked(decayEnabled);
+    }
+
+    private void setSelectedPadDelayEnabled(boolean enabled) {
+        int pad = selectedPad;
+        if (pad < 0 || pad >= PAD_COUNT) return;
+        if (bankMode != BANK_B) padDelayOn[pad] = enabled;
+        if (bankMode != BANK_A) padDelayOnB[pad] = enabled;
+        persistPadControlValues(pad);
+        updatePadEffectToggleButtons();
+        refreshActivePadDelayCheck();
         updateKitTelemetry();
     }
 
-    private void updateDelayParameterModeButton() {
-        if (btnDelayMode == null) return;
-        btnDelayMode.setText(delayParameterMode ? "DLY ON" : "DLY");
-        setToggleStyle(btnDelayMode, delayParameterMode
-                ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
-    }
-
-    private void ensureSelectedPadDelayEnabled(int pad) {
-        if (!delayParameterMode || pad < 0 || pad >= PAD_COUNT) return;
-        boolean updateBankA = bankMode != BANK_B;
-        boolean updateBankB = bankMode != BANK_A;
-        boolean changed = false;
-        if (updateBankA && !padDelayOn[pad]) {
-            padDelayOn[pad] = true;
-            changed = true;
-        }
-        if (updateBankB && !padDelayOnB[pad]) {
-            padDelayOnB[pad] = true;
-            changed = true;
-        }
-        if (!changed) return;
+    private void setSelectedPadDecayEnabled(boolean enabled) {
+        int pad = selectedPad;
+        if (pad < 0 || pad >= PAD_COUNT) return;
+        if (bankMode != BANK_B) padDecayOn[pad] = enabled;
+        if (bankMode != BANK_A) padDecayOnB[pad] = enabled;
         persistPadControlValues(pad);
-        runOnUiThread(() -> {
-            if (selectedPad == pad) refreshSeekBarsForCurrentBankAndPad();
-            refreshActivePadDelayCheck();
-        });
+        updatePadEffectToggleButtons();
+        updateKitTelemetry();
     }
 
     private void activateInstrumentMode() {
@@ -3272,10 +3321,7 @@ public class MainActivity extends Activity {
         String mode;
         String value;
         boolean bankB = bankMode == BANK_B;
-        if (delayParameterMode) {
-            mode = "Delay Time";
-            value = Math.round(bankB ? padDelayTimeB[pad] : padDelayTime[pad]) + " ms";
-        } else if (activeParameterMode == PARAMETER_KIT) {
+        if (activeParameterMode == PARAMETER_KIT) {
             mode = "Kit Change";
             value = "Kit " + (bankB ? kitIndexB : kitIndex);
         } else if (activeParameterMode == PARAMETER_INSTRUMENT) {
@@ -3302,6 +3348,7 @@ public class MainActivity extends Activity {
         }
         txtKitTelemetry.setText("Parameter: " + mode + "\nPad: " + (pad + 1)
                 + "\nValue: " + value);
+        updatePadEffectToggleButtons();
     }
 
     private void loadCustomInstrumentSounds() {
@@ -3603,37 +3650,28 @@ public class MainActivity extends Activity {
         this.seekRelease.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                updateSeekBarPercentageValue(seekBar, MainActivity.this.txtReleaseValue);
+                updateTimeValue(seekBar, MainActivity.this.txtReleaseValue);
+                if (fromUser) {
+                    if (MainActivity.this.bankMode == BANK_B) {
+                        MainActivity.this.padDecayMsB[MainActivity.this.selectedPad] = progress;
+                    } else {
+                        MainActivity.this.padDecayMs[MainActivity.this.selectedPad] = progress;
+                        if (MainActivity.this.bankMode == LAYER_AB) {
+                            MainActivity.this.padDecayMsB[MainActivity.this.selectedPad] = progress;
+                        }
+                    }
+                    MainActivity.this.saveKitToMemory(MainActivity.this.kitIndex);
+                    MainActivity.this.updateKitTelemetry();
+                }
             }
 
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        this.chkDelay.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { // from class: com.pramod.loopmidi.MainActivity.16
-            @Override // android.widget.CompoundButton.OnCheckedChangeListener
-            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                // ── Bank-aware delay on/off ────────────────────────────────
-                // LAYER_AB → both banks toggle together.
-                if (MainActivity.this.bankMode == BANK_B) {
-                    MainActivity.this.padDelayOnB[MainActivity.this.selectedPad] = isChecked;
-                } else {
-                    MainActivity.this.padDelayOn[MainActivity.this.selectedPad] = isChecked;
-                    if (MainActivity.this.bankMode == LAYER_AB) {
-                        MainActivity.this.padDelayOnB[MainActivity.this.selectedPad] = isChecked;
-                    }
-                }
-                // Only persist on user tap — programmatic setChecked during pad
-                // switch should NOT trigger a synchronous disk write.
-                if (buttonView.isPressed()) {
-                    MainActivity mainActivity = MainActivity.this;
-                    mainActivity.saveKitToMemory(mainActivity.kitIndex);
-                }
-            }
-        });
         this.seekDelayTime.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { // from class: com.pramod.loopmidi.MainActivity.15
             @Override // android.widget.SeekBar.OnSeekBarChangeListener
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                updateSeekBarPercentageValue(seekBar, MainActivity.this.txtDelayTimeValue);
+                updateTimeValue(seekBar, MainActivity.this.txtDelayTimeValue);
                 if (fromUser) {
                     // ── Bank-aware delay time ──────────────────────────────
                     // LAYER_AB → both banks update together.
@@ -3873,6 +3911,8 @@ public class MainActivity extends Activity {
             seekPitch.setProgress((int) ((padPitchB[pad] - 0.5f) * 100.0f));
             if (chkDelay != null) chkDelay.setChecked(padDelayOnB[pad]);
             if (seekDelayTime != null) seekDelayTime.setProgress((int) padDelayTimeB[pad]);
+            if (chkDecay != null) chkDecay.setChecked(padDecayOnB[pad]);
+            if (seekRelease != null) seekRelease.setProgress((int) padDecayMsB[pad]);
             if (seekDelayLevel != null) seekDelayLevel.setProgress((int) (padDelayLevelB[pad] * 100.0f));
             if (seekEqHigh != null) seekEqHigh.setProgress(((int) (padEqHighB[pad] / 0.15f)) + 100);
             if (seekEqMid  != null) seekEqMid.setProgress(((int) (padEqMidB[pad]  / 0.15f)) + 100);
@@ -3883,6 +3923,8 @@ public class MainActivity extends Activity {
             seekPitch.setProgress((int) ((padPitch[pad] - 0.5f) * 100.0f));
             if (chkDelay != null) chkDelay.setChecked(padDelayOn[pad]);
             if (seekDelayTime != null) seekDelayTime.setProgress((int) padDelayTime[pad]);
+            if (chkDecay != null) chkDecay.setChecked(padDecayOn[pad]);
+            if (seekRelease != null) seekRelease.setProgress((int) padDecayMs[pad]);
             if (seekDelayLevel != null) seekDelayLevel.setProgress((int) (padDelayLevel[pad] * 100.0f));
             if (seekEqHigh != null) seekEqHigh.setProgress(((int) (padEqHigh[pad] / 0.15f)) + 100);
             if (seekEqMid  != null) seekEqMid.setProgress(((int) (padEqMid[pad]  / 0.15f)) + 100);
@@ -3890,6 +3932,7 @@ public class MainActivity extends Activity {
             if (seekChokeGroup != null) seekChokeGroup.setProgress(padChokeGroup[pad]);
             updateKitTelemetry();
         }
+        updatePadEffectToggleButtons();
         updateAllSeekBarPercentageValues();
     }
 
@@ -3900,7 +3943,7 @@ public class MainActivity extends Activity {
         if (sampleData == null) {
             Toast.makeText(this, "No WAV Selected!", 0).show();
         } else {
-            this.audioEngine.playSample(index, sampleData, this.padVolume[index] * this.padGain[index] * this.drumMasterVolume, 1.0f, this.padPitch[index] * this.drumMasterPitch, 0, this.padDelayOn[index], this.padDelayTime[index], this.padDelayLevel[index], this.padEqLow[index], this.padEqMid[index], this.padEqHigh[index], this.padChokeGroup[index], 0.0f, 0.0f, this.padPan[index]);
+            this.audioEngine.playSample(index, sampleData, this.padVolume[index] * this.padGain[index] * this.drumMasterVolume, 1.0f, this.padPitch[index] * this.drumMasterPitch, 0, this.padDelayOn[index], this.padDelayTime[index], this.padDelayLevel[index], this.padEqLow[index], this.padEqMid[index], this.padEqHigh[index], this.padChokeGroup[index], this.padDecayOn[index] ? this.padDecayMs[index] : 0.0f, 0.0f, this.padPan[index]);
         }
         postActivePadFocusUi(index);
     }
@@ -3927,6 +3970,7 @@ public class MainActivity extends Activity {
                         || MainActivity.this.activePointerId[this.index] == pointerId) {
                     MainActivity.this.activePointerId[this.index] = -1;
                     v.setPressed(false);
+                    MainActivity.this.releasePadDecay(this.index);
                     if (MainActivity.this.themeCustomizer != null) {
                         MainActivity.this.themeCustomizer.onPadRelease(this.index);
                     }
@@ -3942,7 +3986,6 @@ public class MainActivity extends Activity {
                 MainActivity.this.lastHitTime[this.index] = now;
                 MainActivity.this.activePointerId[this.index] = pointerId;
                 MainActivity.this.activePadFocus = this.index;
-                MainActivity.this.ensureSelectedPadDelayEnabled(this.index);
                 MainActivity.this.updateKitTelemetry();
                 if (MainActivity.this.themeMode) {
                     v.setPressed(true);
@@ -4051,6 +4094,8 @@ public class MainActivity extends Activity {
                             MainActivity.this.padDelayOnB[padIndex] = false;
                             MainActivity.this.padDelayTimeB[padIndex] = 150.0f;
                             MainActivity.this.padDelayLevelB[padIndex] = 0.5f;
+                            MainActivity.this.padDecayOnB[padIndex] = false;
+                            MainActivity.this.padDecayMsB[padIndex] = 150.0f;
                             MainActivity.this.padEqHighB[padIndex] = 0.0f;
                             MainActivity.this.padEqMidB[padIndex] = 0.0f;
                             MainActivity.this.padEqLowB[padIndex] = 0.0f;
@@ -4067,6 +4112,8 @@ public class MainActivity extends Activity {
                             MainActivity.this.padDelayOn[padIndex] = false;
                             MainActivity.this.padDelayTime[padIndex] = 150.0f;
                             MainActivity.this.padDelayLevel[padIndex] = 0.5f;
+                            MainActivity.this.padDecayOn[padIndex] = false;
+                            MainActivity.this.padDecayMs[padIndex] = 150.0f;
                             MainActivity.this.padEqHigh[padIndex] = 0.0f;
                             MainActivity.this.padEqMid[padIndex] = 0.0f;
                             MainActivity.this.padEqLow[padIndex] = 0.0f;
@@ -4423,6 +4470,8 @@ public class MainActivity extends Activity {
             this.padDelayOnB[toPad]    = this.padDelayOnB[fromPad];
             this.padDelayTimeB[toPad]  = this.padDelayTimeB[fromPad];
             this.padDelayLevelB[toPad] = this.padDelayLevelB[fromPad];
+            this.padDecayOnB[toPad]    = this.padDecayOnB[fromPad];
+            this.padDecayMsB[toPad]    = this.padDecayMsB[fromPad];
             this.padEqHighB[toPad]     = this.padEqHighB[fromPad];
             this.padEqMidB[toPad]      = this.padEqMidB[fromPad];
             this.padEqLowB[toPad]      = this.padEqLowB[fromPad];
@@ -4453,8 +4502,12 @@ public class MainActivity extends Activity {
             fArr2[toPad] = fArr2[fromPad];
             boolean[] zArr = this.padDelayOn;
             zArr[toPad] = zArr[fromPad];
+            boolean[] decayEnabled = this.padDecayOn;
+            decayEnabled[toPad] = decayEnabled[fromPad];
             float[] fArr3 = this.padDelayTime;
             fArr3[toPad] = fArr3[fromPad];
+            float[] decayTimes = this.padDecayMs;
+            decayTimes[toPad] = decayTimes[fromPad];
             float[] fArr4 = this.padDelayLevel;
             fArr4[toPad] = fArr4[fromPad];
             float[] fArr5 = this.padEqHigh;
@@ -4506,9 +4559,15 @@ public class MainActivity extends Activity {
                 boolean tempDly = this.padDelayOnB[padA];
                 this.padDelayOnB[padA] = this.padDelayOnB[padB];
                 this.padDelayOnB[padB] = tempDly;
+                boolean tempDecay = this.padDecayOnB[padA];
+                this.padDecayOnB[padA] = this.padDecayOnB[padB];
+                this.padDecayOnB[padB] = tempDecay;
                 float tempDlyT = this.padDelayTimeB[padA];
                 this.padDelayTimeB[padA] = this.padDelayTimeB[padB];
                 this.padDelayTimeB[padB] = tempDlyT;
+                float tempDecayMs = this.padDecayMsB[padA];
+                this.padDecayMsB[padA] = this.padDecayMsB[padB];
+                this.padDecayMsB[padB] = tempDecayMs;
                 float tempDlyL = this.padDelayLevelB[padA];
                 this.padDelayLevelB[padA] = this.padDelayLevelB[padB];
                 this.padDelayLevelB[padB] = tempDlyL;
@@ -4548,8 +4607,16 @@ public class MainActivity extends Activity {
                 float tempPitch = fArr2[padA]; fArr2[padA] = fArr2[padB]; fArr2[padB] = tempPitch;
                 boolean[] zArr = this.padDelayOn;
                 boolean tempDly = zArr[padA]; zArr[padA] = zArr[padB]; zArr[padB] = tempDly;
+                boolean[] decayEnabled = this.padDecayOn;
+                boolean tempDecay = decayEnabled[padA];
+                decayEnabled[padA] = decayEnabled[padB];
+                decayEnabled[padB] = tempDecay;
                 float[] fArr3 = this.padDelayTime;
                 float tempDlyT = fArr3[padA]; fArr3[padA] = fArr3[padB]; fArr3[padB] = tempDlyT;
+                float[] decayTimes = this.padDecayMs;
+                float tempDecayMs = decayTimes[padA];
+                decayTimes[padA] = decayTimes[padB];
+                decayTimes[padB] = tempDecayMs;
                 float[] fArr4 = this.padDelayLevel;
                 float tempDlyL = fArr4[padA]; fArr4[padA] = fArr4[padB]; fArr4[padB] = tempDlyL;
                 float[] fArr5 = this.padEqHigh;
@@ -5470,6 +5537,8 @@ public class MainActivity extends Activity {
             editor.putFloat("kit_" + kitNo + "_pitch_" + i, this.padPitch[i]);
             editor.putBoolean("kit_" + kitNo + "_dlyon_" + i, this.padDelayOn[i]);
             editor.putFloat("kit_" + kitNo + "_dlyt_" + i, this.padDelayTime[i]);
+            editor.putBoolean("kit_" + kitNo + "_decayon_" + i, this.padDecayOn[i]);
+            editor.putFloat("kit_" + kitNo + "_decayms_" + i, this.padDecayMs[i]);
             editor.putFloat("kit_" + kitNo + "_dlyl_" + i, this.padDelayLevel[i]);
             editor.putFloat("kit_" + kitNo + "_eqh_" + i, this.padEqHigh[i]);
             editor.putFloat("kit_" + kitNo + "_eqm_" + i, this.padEqMid[i]);
@@ -5498,6 +5567,8 @@ public class MainActivity extends Activity {
             editor.putFloat("kit_" + kB + "_B_pitch_" + i, this.padPitchB[i]);
             editor.putBoolean("kit_" + kB + "_B_dlyon_" + i, this.padDelayOnB[i]);
             editor.putFloat("kit_" + kB + "_B_dlyt_" + i, this.padDelayTimeB[i]);
+            editor.putBoolean("kit_" + kB + "_B_decayon_" + i, this.padDecayOnB[i]);
+            editor.putFloat("kit_" + kB + "_B_decayms_" + i, this.padDecayMsB[i]);
             editor.putFloat("kit_" + kB + "_B_dlyl_" + i, this.padDelayLevelB[i]);
             editor.putFloat("kit_" + kB + "_B_eqh_" + i, this.padEqHighB[i]);
             editor.putFloat("kit_" + kB + "_B_eqm_" + i, this.padEqMidB[i]);
@@ -5555,6 +5626,8 @@ public class MainActivity extends Activity {
             this.padPitch[i] = this.prefs.getFloat("kit_" + kitNo + "_pitch_" + i, 1.0f);
             this.padDelayOn[i] = this.prefs.getBoolean("kit_" + kitNo + "_dlyon_" + i, false);
             this.padDelayTime[i] = this.prefs.getFloat("kit_" + kitNo + "_dlyt_" + i, 150.0f);
+            this.padDecayOn[i] = this.prefs.getBoolean("kit_" + kitNo + "_decayon_" + i, false);
+            this.padDecayMs[i] = this.prefs.getFloat("kit_" + kitNo + "_decayms_" + i, 150.0f);
             this.padDelayLevel[i] = this.prefs.getFloat("kit_" + kitNo + "_dlyl_" + i, 0.5f);
             this.padEqHigh[i] = this.prefs.getFloat("kit_" + kitNo + "_eqh_" + i, 0.0f);
             this.padEqMid[i] = this.prefs.getFloat("kit_" + kitNo + "_eqm_" + i, 0.0f);
@@ -5573,6 +5646,8 @@ public class MainActivity extends Activity {
             this.padPitchB[i]      = this.prefs.getFloat("kit_" + kB + "_B_pitch_" + i, 1.0f);
             this.padDelayOnB[i]    = this.prefs.getBoolean("kit_" + kB + "_B_dlyon_" + i, false);
             this.padDelayTimeB[i]  = this.prefs.getFloat("kit_" + kB + "_B_dlyt_" + i, 150.0f);
+            this.padDecayOnB[i]    = this.prefs.getBoolean("kit_" + kB + "_B_decayon_" + i, false);
+            this.padDecayMsB[i]    = this.prefs.getFloat("kit_" + kB + "_B_decayms_" + i, 150.0f);
             this.padDelayLevelB[i] = this.prefs.getFloat("kit_" + kB + "_B_dlyl_" + i, 0.5f);
             this.padEqHighB[i]     = this.prefs.getFloat("kit_" + kB + "_B_eqh_" + i, 0.0f);
             this.padEqMidB[i]      = this.prefs.getFloat("kit_" + kB + "_B_eqm_" + i, 0.0f);
@@ -5870,6 +5945,8 @@ public class MainActivity extends Activity {
                     JSONArray pitchArray = jsonData.optJSONArray("pitch");
                     JSONArray dlyOnArray = jsonData.optJSONArray("delayOn");
                     JSONArray dlyTArray = jsonData.optJSONArray("delayTime");
+                    JSONArray decayOnArray = jsonData.optJSONArray("decayOn");
+                    JSONArray decayMsArray = jsonData.optJSONArray("decayMs");
                     JSONArray dlyLArray2 = jsonData.optJSONArray("delayLevel");
                     JSONArray dlyLArray3 = jsonData.optJSONArray("eqHigh");
                     JSONArray eqHArray2 = jsonData.optJSONArray("eqMid");
@@ -5883,6 +5960,8 @@ public class MainActivity extends Activity {
                                 float pitch = pitchArray != null ? (float) pitchArray.getDouble(i3) : 1.0f;
                                 boolean dlyOn  = dlyOnArray != null && dlyOnArray.getBoolean(i3);
                                 float dlyT  = dlyTArray  != null ? (float) dlyTArray.getDouble(i3)  : 150f;
+                                boolean decayOn = decayOnArray != null && decayOnArray.getBoolean(i3);
+                                float decayMs = decayMsArray != null ? (float) decayMsArray.getDouble(i3) : 150f;
                                 float dlyL  = dlyLArray2 != null ? (float) dlyLArray2.getDouble(i3) : 0.5f;
                                 float eqH   = dlyLArray3 != null ? (float) dlyLArray3.getDouble(i3) : 0f;
                                 float eqM   = eqHArray2  != null ? (float) eqHArray2.getDouble(i3)  : 0f;
@@ -5893,6 +5972,8 @@ public class MainActivity extends Activity {
                                     this.padPitch[i3]      = pitch;
                                     this.padDelayOn[i3]    = dlyOn;
                                     this.padDelayTime[i3]  = dlyT;
+                                    this.padDecayOn[i3]    = decayOn;
+                                    this.padDecayMs[i3]    = decayMs;
                                     this.padDelayLevel[i3] = dlyL;
                                     this.padEqHigh[i3]     = eqH;
                                     this.padEqMid[i3]      = eqM;
@@ -5904,6 +5985,8 @@ public class MainActivity extends Activity {
                                     this.padPitchB[i3]      = pitch;
                                     this.padDelayOnB[i3]    = dlyOn;
                                     this.padDelayTimeB[i3]  = dlyT;
+                                    this.padDecayOnB[i3]    = decayOn;
+                                    this.padDecayMsB[i3]    = decayMs;
                                     this.padDelayLevelB[i3] = dlyL;
                                     this.padEqHighB[i3]     = eqH;
                                     this.padEqMidB[i3]      = eqM;
@@ -6155,6 +6238,8 @@ public class MainActivity extends Activity {
                     JSONArray pitchArray = new JSONArray();
                     JSONArray dlyOnArray = new JSONArray();
                     JSONArray dlyTArray = new JSONArray();
+                    JSONArray decayOnArray = new JSONArray();
+                    JSONArray decayMsArray = new JSONArray();
                     JSONArray dlyLArray = new JSONArray();
                     JSONArray eqHArray = new JSONArray();
                     JSONArray eqMArray2 = new JSONArray();
@@ -6175,6 +6260,8 @@ public class MainActivity extends Activity {
                                 pitchArray.put(this.padPitch[i4]);
                                 dlyOnArray.put(this.padDelayOn[i4]);
                                 dlyTArray.put(this.padDelayTime[i4]);
+                                decayOnArray.put(this.padDecayOn[i4]);
+                                decayMsArray.put(this.padDecayMs[i4]);
                                 dlyLArray.put(this.padDelayLevel[i4]);
                                 eqHArray.put(this.padEqHigh[i4]);
                                 eqMArray = eqMArray2;
@@ -6247,6 +6334,8 @@ public class MainActivity extends Activity {
                     jsonData.put("pitch", pitchArray);
                     jsonData.put("delayOn", dlyOnArray);
                     jsonData.put("delayTime", dlyTArray);
+                    jsonData.put("decayOn", decayOnArray);
+                    jsonData.put("decayMs", decayMsArray);
                     jsonData.put("delayLevel", dlyLArray);
                     jsonData.put("eqHigh", eqHArray);
                     jsonData.put("eqMid", eqMArray2);
@@ -6487,15 +6576,12 @@ public class MainActivity extends Activity {
                         private int step = 0;
                         @Override public void run() {
                             step++;
-                            int amount = delayParameterMode && btnModeKit != null
-                                    ? (step < 5 ? 2 : 5)
-                                    : (btnModeKit == null
+                            int amount = btnModeKit == null
                                     || activeParameterMode == PARAMETER_KIT
-                                    || activeParameterMode == PARAMETER_INSTRUMENT ? 1 : 2);
+                                    || activeParameterMode == PARAMETER_INSTRUMENT ? 1 : 2;
                             stepPlusMinus(direction, amount);
                             long delay = step < 5 ? 250L : step < 15 ? 120L : 70L;
-                            if (!delayParameterMode
-                                    && activeParameterMode == PARAMETER_INSTRUMENT) {
+                            if (activeParameterMode == PARAMETER_INSTRUMENT) {
                                 delay = Math.max(delay, 220L);
                             }
                             kitRepeatHandler.postDelayed(this, delay);

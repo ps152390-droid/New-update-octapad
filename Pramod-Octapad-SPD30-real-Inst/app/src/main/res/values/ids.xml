@@ -3,4 +3,6 @@
     <item name="btnParameterMode" type="id" />
     <item name="btnInstrumentDatabase" type="id" />
     <item name="btnDelayMode" type="id" />
+    <item name="btnDecayMode" type="id" />
+    <item name="chkDecay" type="id" />
 </resources>
