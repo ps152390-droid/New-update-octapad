@@ -1817,6 +1817,8 @@ public class MainActivity extends Activity {
         } else {
             return;
         }
+
+        if (action.startsWith("pitch")) syncPadPitchToAudioEngine(pad);
         persistPadControlValues(pad);
         runOnUiThread(() -> {
             if (pad == selectedPad) refreshSeekBarsForCurrentBankAndPad();
@@ -1864,6 +1866,7 @@ public class MainActivity extends Activity {
         } else {
             return;
         }
+        if (action.startsWith("pitch")) syncPadPitchToAudioEngine(pad);
         persistPadControlValues(pad);
         runOnUiThread(() -> {
             selectedPad = pad;
@@ -3025,7 +3028,47 @@ public class MainActivity extends Activity {
         saveKitToMemory(kitIndex);
     }
 
+    private void adjustDecayTime(int amount) {
+        int pad = activePadFocus;
+        if (pad < 0 || pad >= PAD_COUNT) return;
+        selectedPad = pad;
+        if (txtSelectedPad != null) txtSelectedPad.setText(selectedPadLabel(pad));
+        refreshSeekBarsForCurrentBankAndPad();
+        int current = seekRelease != null ? seekRelease.getProgress()
+                : Math.round(bankMode == BANK_B ? padDecayMsB[pad] : padDecayMs[pad]);
+        int next = Math.max(0, Math.min(2000, current + amount * 10));
+        if (next == current) return;
+        if (bankMode == BANK_B) {
+            padDecayMsB[pad] = next;
+        } else {
+            padDecayMs[pad] = next;
+            if (bankMode == LAYER_AB) padDecayMsB[pad] = next;
+        }
+        if (seekRelease != null) seekRelease.setProgress(next);
+        persistPadControlValues(pad);
+        updateKitTelemetry();
+        saveKitToMemory(kitIndex);
+    }
+
+    private void syncPadPitchToAudioEngine(int pad) {
+        if (audioEngine == null || pad < 0 || pad >= PAD_COUNT) return;
+        if (bankMode != BANK_B) {
+            audioEngine.updatePadPitch(pad, padPitch[pad] * drumMasterPitch);
+        }
+        if (bankMode != BANK_A) {
+            audioEngine.updatePadPitch(pad + 8, padPitchB[pad] * drumMasterPitch);
+        }
+    }
+
     private void adjustActiveParameter(int amount) {
+        if (getSelectedPadDecayEnabled()) {
+            adjustDecayTime(amount);
+            return;
+        }
+        if (getSelectedPadDelayEnabled()) {
+            adjustDelayTime(amount);
+            return;
+        }
         if (activeParameterMode == PARAMETER_KIT) {
             changeKitBy(amount);
             return;
@@ -3068,6 +3111,7 @@ public class MainActivity extends Activity {
         } else {
             if (updateBankA) padPitch[pad] = Math.max(0.5f, Math.min(1.5f, padPitch[pad] + delta));
             if (updateBankB) padPitchB[pad] = Math.max(0.5f, Math.min(1.5f, padPitchB[pad] + delta));
+            syncPadPitchToAudioEngine(pad);
         }
         persistPadControlValues(pad);
         refreshSeekBarsForCurrentBankAndPad();
@@ -3081,7 +3125,11 @@ public class MainActivity extends Activity {
 
     private void stepPlusMinus(int direction, int amount) {
         int delta = direction * amount;
-        if (btnModeKit == null) {
+        if (getSelectedPadDecayEnabled()) {
+            adjustDecayTime(delta);
+        } else if (getSelectedPadDelayEnabled()) {
+            adjustDelayTime(delta);
+        } else if (btnModeKit == null) {
             changeKitBy(delta);
         } else if (activeParameterMode == PARAMETER_KIT) {
             changeKitBy(delta);
@@ -3337,7 +3385,17 @@ public class MainActivity extends Activity {
         String mode;
         String value;
         boolean bankB = bankMode == BANK_B;
-        if (activeParameterMode == PARAMETER_KIT) {
+        if (getSelectedPadDecayEnabled()) {
+            mode = "Decay";
+            value = bankMode == LAYER_AB
+                    ? Math.round(padDecayMs[pad]) + " / " + Math.round(padDecayMsB[pad]) + " ms"
+                    : Math.round(bankB ? padDecayMsB[pad] : padDecayMs[pad]) + " ms";
+        } else if (getSelectedPadDelayEnabled()) {
+            mode = "Delay";
+            value = bankMode == LAYER_AB
+                    ? Math.round(padDelayTime[pad]) + " / " + Math.round(padDelayTimeB[pad]) + " ms"
+                    : Math.round(bankB ? padDelayTimeB[pad] : padDelayTime[pad]) + " ms";
+        } else if (activeParameterMode == PARAMETER_KIT) {
             mode = "Kit Change";
             value = "Kit " + (bankB ? kitIndexB : kitIndex);
         } else if (activeParameterMode == PARAMETER_INSTRUMENT) {
@@ -3594,6 +3652,7 @@ public class MainActivity extends Activity {
                     }
                 }
                 if (fromUser) {
+                    MainActivity.this.syncPadPitchToAudioEngine(MainActivity.this.selectedPad);
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
                 }
@@ -5824,6 +5883,23 @@ public class MainActivity extends Activity {
     }
 
 
+    private boolean hasSerializedBankBData(DocumentFile kitFolder) throws IOException {
+        DocumentFile data = kitFolder.findFile("kit_data.json");
+        if (data == null) return false;
+        try (InputStream input = getContentResolver().openInputStream(data.getUri())) {
+            if (input == null) return false;
+            byte[] bytes = new byte[8192];
+            StringBuilder contents = new StringBuilder();
+            int count;
+            while ((count = input.read(bytes)) != -1) {
+                contents.append(new String(bytes, 0, count, java.nio.charset.StandardCharsets.UTF_8));
+            }
+            return new JSONObject(contents.toString()).optJSONArray("bankBVolume") != null;
+        } catch (JSONException e) {
+            throw new IOException("Invalid kit_data.json", e);
+        }
+    }
+
     public void loadKitFromFolder(Uri folderUri) throws IOException {
         int i;
         String folderName;
@@ -5849,8 +5925,9 @@ public class MainActivity extends Activity {
             // Bank A mode  → load into Bank A slots (0-7)
             // Bank B mode  → load into Bank B slots (8-15)
             // A+B Layer    → load into BOTH banks simultaneously
-            boolean loadIntoA = (bankMode != BANK_B);
-            boolean loadIntoB = (bankMode == BANK_B || bankMode == LAYER_AB);
+            boolean hasBankBData = hasSerializedBankBData(kitFolder3);
+            boolean loadIntoA = (bankMode != BANK_B || hasBankBData);
+            boolean loadIntoB = (bankMode == BANK_B || bankMode == LAYER_AB || hasBankBData);
             int fallbackPresetA = (this.kitIndex >= 1 && this.kitIndex <= this.presetKitNames.length)
                     ? this.kitIndex - 1 : -1;
             int fallbackPresetB = (this.kitIndexB >= 1 && this.kitIndexB <= this.presetKitNames.length)
@@ -5863,45 +5940,37 @@ public class MainActivity extends Activity {
                 }
                 if (loadIntoA) clearTrimRange(false, kitIndex, i2);
                 if (loadIntoB) clearTrimRange(true, kitIndexB, i2);
-                DocumentFile wav = kitFolder3.findFile(KitManager.DEFAULT_WAV_NAMES[i2]);
-                if (wav != null) {
-                    if (loadIntoA) {
-                        this.selectedWavUris[i2]  = wav.getUri();
+                DocumentFile wavA = kitFolder3.findFile(KitManager.DEFAULT_WAV_NAMES[i2]);
+                String bankBName = KitManager.DEFAULT_WAV_NAMES[i2].replace(".wav", "_B.wav");
+                DocumentFile wavB = kitFolder3.findFile(bankBName);
+                if (loadIntoA) {
+                    if (wavA != null) {
+                        this.selectedWavUris[i2] = wavA.getUri();
                         this.selectedRawResIds[i2] = 0;
-                        this.samples[i2] = this.audioEngine.loadWavFromUri(i2, wav.getUri());
-                        if (this.samples[i2] == null && fallbackPresetA >= 0) {
-                            this.samples[i2] = this.audioEngine.loadRawSound(
-                                    i2, this.presetKits[fallbackPresetA][i2]);
-                        }
-                        if (this.samples[i2] != null) this.audioEngine.preloadSample(this.samples[i2]);
-                    }
-                    if (loadIntoB) {
-                        this.selectedWavUrisB[i2]  = wav.getUri();
-                        this.selectedRawResIdsB[i2] = 0;
-                        this.samplesB[i2] = this.audioEngine.loadWavFromUri(i2 + 8, wav.getUri());
-                        if (this.samplesB[i2] == null && fallbackPresetB >= 0) {
-                            this.samplesB[i2] = this.audioEngine.loadRawSound(
-                                    i2 + 8, this.presetKits[fallbackPresetB][i2]);
-                        }
-                        if (this.samplesB[i2] != null) this.audioEngine.preloadSample(this.samplesB[i2]);
-                    }
-                } else {
-                    int rawIdA = fallbackPresetA >= 0 ? this.presetKits[fallbackPresetA][i2] : 0;
-                    int rawIdB = fallbackPresetB >= 0 ? this.presetKits[fallbackPresetB][i2] : 0;
-                    if (loadIntoA) {
-                        this.selectedWavUris[i2]  = null;
+                        this.samples[i2] = this.audioEngine.loadWavFromUri(i2, wavA.getUri());
+                    } else {
+                        int rawIdA = fallbackPresetA >= 0 ? this.presetKits[fallbackPresetA][i2] : 0;
+                        this.selectedWavUris[i2] = null;
                         this.selectedRawResIds[i2] = rawIdA;
-                        this.samples[i2] = rawIdA != 0
-                                ? this.audioEngine.loadRawSound(i2, rawIdA) : null;
-                        if (this.samples[i2] != null) this.audioEngine.preloadSample(this.samples[i2]);
+                        this.samples[i2] = rawIdA != 0 ? this.audioEngine.loadRawSound(i2, rawIdA) : null;
                     }
-                    if (loadIntoB) {
-                        this.selectedWavUrisB[i2]  = null;
+                    if (this.samples[i2] != null) this.audioEngine.preloadSample(this.samples[i2]);
+                }
+                if (loadIntoB) {
+                    DocumentFile bankBSound = wavB != null ? wavB : hasBankBData ? null : wavA;
+                    if (bankBSound != null) {
+                        this.selectedWavUrisB[i2] = bankBSound.getUri();
+                        this.selectedRawResIdsB[i2] = 0;
+                        this.samplesB[i2] = this.audioEngine.loadWavFromUri(i2 + 8, bankBSound.getUri());
+                    } else {
+                        int rawIdB = !hasBankBData && fallbackPresetB >= 0
+                                ? this.presetKits[fallbackPresetB][i2] : 0;
+                        this.selectedWavUrisB[i2] = null;
                         this.selectedRawResIdsB[i2] = rawIdB;
                         this.samplesB[i2] = rawIdB != 0
                                 ? this.audioEngine.loadRawSound(i2 + 8, rawIdB) : null;
-                        if (this.samplesB[i2] != null) this.audioEngine.preloadSample(this.samplesB[i2]);
                     }
+                    if (this.samplesB[i2] != null) this.audioEngine.preloadSample(this.samplesB[i2]);
                 }
                 i2++;
             }
@@ -5966,6 +6035,19 @@ public class MainActivity extends Activity {
                     JSONArray dlyTArray = jsonData.optJSONArray("delayTime");
                     JSONArray decayOnArray = jsonData.optJSONArray("decayOn");
                     JSONArray decayMsArray = jsonData.optJSONArray("decayMs");
+                    JSONArray bankBVolume = jsonData.optJSONArray("bankBVolume");
+                    JSONArray bankBPitch = jsonData.optJSONArray("bankBPitch");
+                    JSONArray bankBDelayOn = jsonData.optJSONArray("bankBDelayOn");
+                    JSONArray bankBDelayTime = jsonData.optJSONArray("bankBDelayTime");
+                    JSONArray bankBDelayLevel = jsonData.optJSONArray("bankBDelayLevel");
+                    JSONArray bankBDecayOn = jsonData.optJSONArray("bankBDecayOn");
+                    JSONArray bankBDecayMs = jsonData.optJSONArray("bankBDecayMs");
+                    JSONArray bankBEqHigh = jsonData.optJSONArray("bankBEqHigh");
+                    JSONArray bankBEqMid = jsonData.optJSONArray("bankBEqMid");
+                    JSONArray bankBEqLow = jsonData.optJSONArray("bankBEqLow");
+                    JSONArray bankBGain = jsonData.optJSONArray("bankBGain");
+                    JSONArray bankBPan = jsonData.optJSONArray("bankBPan");
+                    JSONArray bankBChokeGroup = jsonData.optJSONArray("bankBChokeGroup");
                     JSONArray dlyLArray2 = jsonData.optJSONArray("delayLevel");
                     JSONArray dlyLArray3 = jsonData.optJSONArray("eqHigh");
                     JSONArray eqHArray2 = jsonData.optJSONArray("eqMid");
@@ -6000,17 +6082,19 @@ public class MainActivity extends Activity {
                                     this.padChokeGroup[i3] = choke;
                                 }
                                 if (loadIntoB) {
-                                    this.padVolumeB[i3]     = vol;
-                                    this.padPitchB[i3]      = pitch;
-                                    this.padDelayOnB[i3]    = dlyOn;
-                                    this.padDelayTimeB[i3]  = dlyT;
-                                    this.padDecayOnB[i3]    = decayOn;
-                                    this.padDecayMsB[i3]    = decayMs;
-                                    this.padDelayLevelB[i3] = dlyL;
-                                    this.padEqHighB[i3]     = eqH;
-                                    this.padEqMidB[i3]      = eqM;
-                                    this.padEqLowB[i3]      = eqL;
-                                    this.padChokeGroupB[i3] = choke;
+                                    this.padVolumeB[i3]     = bankBVolume != null ? (float) bankBVolume.getDouble(i3) : vol;
+                                    this.padPitchB[i3]      = bankBPitch != null ? (float) bankBPitch.getDouble(i3) : pitch;
+                                    this.padDelayOnB[i3]    = bankBDelayOn != null ? bankBDelayOn.getBoolean(i3) : dlyOn;
+                                    this.padDelayTimeB[i3]  = bankBDelayTime != null ? (float) bankBDelayTime.getDouble(i3) : dlyT;
+                                    this.padDelayLevelB[i3] = bankBDelayLevel != null ? (float) bankBDelayLevel.getDouble(i3) : dlyL;
+                                    this.padDecayOnB[i3]    = bankBDecayOn != null ? bankBDecayOn.getBoolean(i3) : decayOn;
+                                    this.padDecayMsB[i3]    = bankBDecayMs != null ? (float) bankBDecayMs.getDouble(i3) : decayMs;
+                                    this.padEqHighB[i3]     = bankBEqHigh != null ? (float) bankBEqHigh.getDouble(i3) : eqH;
+                                    this.padEqMidB[i3]      = bankBEqMid != null ? (float) bankBEqMid.getDouble(i3) : eqM;
+                                    this.padEqLowB[i3]      = bankBEqLow != null ? (float) bankBEqLow.getDouble(i3) : eqL;
+                                    this.padGainB[i3]       = bankBGain != null ? (float) bankBGain.getDouble(i3) : 1.0f;
+                                    this.padPanB[i3]        = bankBPan != null ? (float) bankBPan.getDouble(i3) : 0.0f;
+                                    this.padChokeGroupB[i3] = bankBChokeGroup != null ? bankBChokeGroup.getInt(i3) : choke;
                                 }
                             } catch (Exception ignored2) {}
                         }
@@ -6068,9 +6152,9 @@ public class MainActivity extends Activity {
             // immune to the async race that background loadKitFromMemory had (that
             // race's late decode could hit the persisted URIs before the folder
             // picker's temporary grant was taken over, silently failing → empty bank).
-            if (bankMode == BANK_A) {
+            if (bankMode == BANK_A && !loadIntoB) {
                 restoreBankSamplesSync(false);      // restore Bank B
-            } else if (bankMode == BANK_B) {
+            } else if (bankMode == BANK_B && !loadIntoA) {
                 restoreBankSamplesSync(true);       // restore Bank A
             }
             // LAYER_AB → both banks were already loaded from the folder above.
@@ -6225,11 +6309,9 @@ public class MainActivity extends Activity {
             int i22 = 0;
             while (i22 < 8) {
                 int i23 = i22;
+                DocumentFile old = kitFolder.findFile(KitManager.DEFAULT_WAV_NAMES[i23]);
+                if (old != null) old.delete();
                 if (this.selectedWavUris[i23] != null || this.selectedRawResIds[i23] != 0) {
-                    DocumentFile old = kitFolder.findFile(KitManager.DEFAULT_WAV_NAMES[i23]);
-                    if (old != null) {
-                        old.delete();
-                    }
                     DocumentFile dest = kitFolder.createFile("audio/wav", KitManager.DEFAULT_WAV_NAMES[i23]);
                     if (dest != null) {
                         Uri uri = this.selectedWavUris[i23];
@@ -6244,6 +6326,21 @@ public class MainActivity extends Activity {
                     }
                 }
                 i22 = i23 + 1;
+            }
+            for (int pad = 0; pad < 8; pad++) {
+                String bankBName = KitManager.DEFAULT_WAV_NAMES[pad].replace(".wav", "_B.wav");
+                DocumentFile oldBankBWav = kitFolder.findFile(bankBName);
+                if (oldBankBWav != null) oldBankBWav.delete();
+                if (this.selectedWavUrisB[pad] != null || this.selectedRawResIdsB[pad] != 0) {
+                    DocumentFile dest = kitFolder.createFile("audio/wav", bankBName);
+                    if (dest != null) {
+                        if (this.selectedWavUrisB[pad] != null) {
+                            FileUtil.copyUriToUri(this, this.selectedWavUrisB[pad], dest.getUri());
+                        } else {
+                            FileUtil.copyRawToUri(this, this.selectedRawResIdsB[pad], dest.getUri());
+                        }
+                    }
+                }
             }
             DocumentFile dataFile2 = kitFolder.findFile("kit_data.json");
             if (dataFile2 != null) {
@@ -6264,7 +6361,43 @@ public class MainActivity extends Activity {
                     JSONArray eqMArray2 = new JSONArray();
                     JSONArray eqLArray2 = new JSONArray();
                     JSONArray chokeArray2 = new JSONArray();
+                    JSONArray bankBVolume = new JSONArray();
+                    JSONArray bankBPitch = new JSONArray();
+                    JSONArray bankBDelayOn = new JSONArray();
+                    JSONArray bankBDelayTime = new JSONArray();
+                    JSONArray bankBDelayLevel = new JSONArray();
+                    JSONArray bankBDecayOn = new JSONArray();
+                    JSONArray bankBDecayMs = new JSONArray();
+                    JSONArray bankBEqHigh = new JSONArray();
+                    JSONArray bankBEqMid = new JSONArray();
+                    JSONArray bankBEqLow = new JSONArray();
+                    JSONArray bankBGain = new JSONArray();
+                    JSONArray bankBPan = new JSONArray();
+                    JSONArray bankBChokeGroup = new JSONArray();
+                    JSONArray instrumentFiles = new JSONArray();
+                    JSONArray bankBInstrumentFiles = new JSONArray();
                     int i = 8;
+                    for (int pad = 0; pad < 8; pad++) {
+                        bankBVolume.put(this.padVolumeB[pad]);
+                        bankBPitch.put(this.padPitchB[pad]);
+                        bankBDelayOn.put(this.padDelayOnB[pad]);
+                        bankBDelayTime.put(this.padDelayTimeB[pad]);
+                        bankBDelayLevel.put(this.padDelayLevelB[pad]);
+                        bankBDecayOn.put(this.padDecayOnB[pad]);
+                        bankBDecayMs.put(this.padDecayMsB[pad]);
+                        bankBEqHigh.put(this.padEqHighB[pad]);
+                        bankBEqMid.put(this.padEqMidB[pad]);
+                        bankBEqLow.put(this.padEqLowB[pad]);
+                        bankBGain.put(this.padGainB[pad]);
+                        bankBPan.put(this.padPanB[pad]);
+                        bankBChokeGroup.put(this.padChokeGroupB[pad]);
+                        instrumentFiles.put(this.selectedWavUris[pad] != null
+                                || this.selectedRawResIds[pad] != 0
+                                ? KitManager.DEFAULT_WAV_NAMES[pad] : "");
+                        bankBInstrumentFiles.put(this.selectedWavUrisB[pad] != null
+                                || this.selectedRawResIdsB[pad] != 0
+                                ? KitManager.DEFAULT_WAV_NAMES[pad].replace(".wav", "_B.wav") : "");
+                    }
                     DocumentFile kitFolder2 = kitFolder;
                     DocumentFile kitFolder3 = root3;
                     int i4 = 0;
@@ -6360,6 +6493,22 @@ public class MainActivity extends Activity {
                     jsonData.put("eqMid", eqMArray2);
                     jsonData.put("eqLow", eqLArray2);
                     jsonData.put("chokeGroup", chokeArray2);
+                    jsonData.put("bankVersion", 2);
+                    jsonData.put("bankBVolume", bankBVolume);
+                    jsonData.put("bankBPitch", bankBPitch);
+                    jsonData.put("bankBDelayOn", bankBDelayOn);
+                    jsonData.put("bankBDelayTime", bankBDelayTime);
+                    jsonData.put("bankBDelayLevel", bankBDelayLevel);
+                    jsonData.put("bankBDecayOn", bankBDecayOn);
+                    jsonData.put("bankBDecayMs", bankBDecayMs);
+                    jsonData.put("bankBEqHigh", bankBEqHigh);
+                    jsonData.put("bankBEqMid", bankBEqMid);
+                    jsonData.put("bankBEqLow", bankBEqLow);
+                    jsonData.put("bankBGain", bankBGain);
+                    jsonData.put("bankBPan", bankBPan);
+                    jsonData.put("bankBChokeGroup", bankBChokeGroup);
+                    jsonData.put("instrumentFiles", instrumentFiles);
+                    jsonData.put("bankBInstrumentFiles", bankBInstrumentFiles);
                     OutputStream out = getContentResolver().openOutputStream(dataFile22.getUri());
                     if (out != null) {
                         out.write(jsonData.toString().getBytes());

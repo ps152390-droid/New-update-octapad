@@ -169,7 +169,7 @@ struct Voice {
 };
 
 // ─── Lock-free SPSC command queue ────────────────────────────────────────────
-enum CmdType { CMD_PLAY, CMD_STOP_PAD, CMD_STOP_ALL, CMD_UPDATE_SPEED_PITCH, CMD_RELEASE_PAD };
+enum CmdType { CMD_PLAY, CMD_STOP_PAD, CMD_STOP_ALL, CMD_UPDATE_SPEED_PITCH, CMD_RELEASE_PAD, CMD_UPDATE_PAD_PITCH };
 
 struct Cmd {
     CmdType type;
@@ -908,6 +908,15 @@ public:
                 }
             }
             break;
+
+        case CMD_UPDATE_PAD_PITCH:
+            for (int dvi = LOOP_VOICES; dvi < NUM_VOICES; dvi++) {
+                Voice& dv = voices[dvi];
+                if (dv.active.load() && dv.padIndex == c.padIdx && !dv.isLoop) {
+                    dv.pitch.store(c.pitch, std::memory_order_relaxed);
+                }
+            }
+            break;
         }
     }
 
@@ -1214,6 +1223,15 @@ public:
         cmdQ.push(c);
     }
 
+    void updatePadPitch(int padIdx, float pitch) {
+        if (padIdx < 0 || padIdx >= MAX_PADS) return;
+        Cmd c{};
+        c.type = CMD_UPDATE_PAD_PITCH;
+        c.padIdx = padIdx;
+        c.pitch = std::max(0.1f, std::min(8.f, pitch));
+        cmdQ.push(c);
+    }
+
     void stopAll() {
         Cmd c{};
         c.type = CMD_STOP_ALL;
@@ -1365,6 +1383,12 @@ JNIEXPORT void JNICALL
 Java_com_pramod_loopmidi_AudioEngine_nativeReleasePad(JNIEnv* env, jobject obj, jint padIdx, jfloat releaseMs) {
     AudioEngineImpl* e = getEngine(env, obj);
     if (e) e->releasePad((int)padIdx, (float)releaseMs);
+}
+
+JNIEXPORT void JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeUpdatePadPitch(JNIEnv* env, jobject obj, jint padIdx, jfloat pitch) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    if (e) e->updatePadPitch((int)padIdx, (float)pitch);
 }
 
 // Called from Java AudioDeviceCallback when the audio output device changes

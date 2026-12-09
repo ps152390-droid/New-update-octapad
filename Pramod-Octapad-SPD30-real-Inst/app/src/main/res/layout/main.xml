@@ -343,9 +343,10 @@
                     android:gravity="center_vertical"
                     android:paddingLeft="8dp"
                     android:paddingRight="8dp"
+                    android:includeFontPadding="false"
                     android:text="KIT 1"
                     android:textColor="#ff102c3b"
-                    android:textSize="18sp"
+                    android:textSize="20sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -360,8 +361,10 @@
                     android:text="Parameter: Kit Change&#10;Pad: 1&#10;Value: Kit 1"
                     android:textColor="#ff102c3b"
                     android:maxLines="3"
-                    android:lineSpacingMultiplier="0.85"
-                    android:textSize="10sp"
+                    android:includeFontPadding="false"
+                    android:ellipsize="end"
+                    android:lineSpacingMultiplier="0.7"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
             </LinearLayout>
 

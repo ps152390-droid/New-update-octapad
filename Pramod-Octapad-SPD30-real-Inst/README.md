@@ -15,17 +15,20 @@ delay settings are stored separately per bank. The `-` and `+` buttons are
 shared controls; holding either repeats and accelerates. They start in
 **Kit Change** mode; choose **INST**, **PITCH**, or **VOL** to edit the active
 pad. **DLY** and **DECAY** are independent per-pad toggles; selecting another
-pad never enables either automatically. The delay-time slider is in milliseconds
-and increases echo spacing as its value rises. With Decay enabled, releasing a
-touch or MIDI note fades that pad over its selected 0–2000 ms release time.
+pad never enables either automatically. When enabled, the active effect takes
+priority for the shared `-`/`+` controls: delay changes echo spacing, while
+Decay changes the selected pad's release from 0 to 2000 ms. Releasing a touch,
+keyboard key, or MIDI note fades that pad through the audio engine. Pitch edits
+are sent to active voices immediately and retained for the next hit.
 **EXIT** returns to kit changes. **INST** opens a series picker with all 621
 bundled SPD-20 WAVs, grouped by series, plus the existing built-in series and
 folder import. The first SPD-20 database load extracts about 48 MB into app
 storage. The LCD shows the active mode, pad, and value beside the kit name.
 Edits remain scoped to the current pad and selected bank; A+B applies to that
-pad in both banks. The LCD uses larger bold text without changing its dimensions.
-The bundled 25 preset definitions stay unchanged; pad edits are persisted
-separately in per-kit preferences.
+pad in both banks. Kit-folder exports include separate A/B instruments and
+per-bank volume, pitch, delay, and Decay settings. The LCD uses larger bold text
+without changing its dimensions. The bundled 25 preset definitions stay
+unchanged; pad edits are persisted separately in per-kit preferences.
 
 ## Firebase setup
 
