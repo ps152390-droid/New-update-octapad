@@ -1,0 +1,49 @@
+name: Build Admin Panel
+
+on:
+  push:
+    paths:
+      - "adminpanel/**"
+      - ".github/workflows/build-adminpanel.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Admin Panel APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build platform
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Admin Panel APK
+        working-directory: adminpanel
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload Admin Panel APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-panel-debug-apk
+          path: adminpanel/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
