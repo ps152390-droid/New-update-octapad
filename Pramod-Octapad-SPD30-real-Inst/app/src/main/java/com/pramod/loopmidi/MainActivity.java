@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
     private Button btnModePitch;
     private Button btnModeVolume;
     private Button btnModeExit;
+    private Button btnDelayMode;
     private Button btnPadEdit;
     private PadThemeCustomizer themeCustomizer;
     private Button btnLoadKit;
@@ -273,6 +274,7 @@ public class MainActivity extends Activity {
     private volatile int activePadFocus = 0;
     private int activeParameterMode = PARAMETER_KIT;
     private String activeParameterModePreferenceKey = "active_pad_parameter_mode";
+    private boolean delayParameterMode;
     private String selectedInstrumentSeries = SPD20_ALL_SERIES;
     private final ArrayList<InstrumentSound> customInstrumentSounds = new ArrayList<>();
     private final java.util.Map<String, ArrayList<InstrumentSound>> spd20InstrumentSeries =
@@ -280,8 +282,8 @@ public class MainActivity extends Activity {
     private boolean spd20DatabaseLoading;
     private boolean editMode = false;
     private boolean themeMode = false;
-    private int kitIndex  = 1;   // Bank A's active kit number
-    private int kitIndexB = 1;   // Bank B's active kit number (independent of Bank A)
+    private int kitIndex  = 1;   // Shared active kit number for both banks
+    private int kitIndexB = 1;   // Alias used to address Bank B properties for the shared kit
     private String currentKitName  = "KIT 1";
     private String currentKitNameB = "KIT B:1";
     private String pendingSaveKitName = null;
@@ -397,14 +399,15 @@ public class MainActivity extends Activity {
         // index already matches.)
         int savedIdx = Math.max(1, Math.min(MAX_KITS,
                 this.prefs.getInt(KEY_KIT_INDEX, this.kitIndex)));
-        int savedIdxB = Math.max(1, Math.min(MAX_KITS,
-                this.prefs.getInt("kit_index_B", this.kitIndexB)));
         int savedMode = this.prefs.getInt("bank_mode", this.bankMode);
         boolean kitStateStale = (savedIdx != this.kitIndex)
-                || (savedIdxB != this.kitIndexB)
+                || (this.kitIndexB != savedIdx)
                 || (savedMode != this.bankMode);
-        if (savedIdx != this.kitIndex) this.kitIndex = savedIdx;
-        if (savedIdxB != this.kitIndexB) this.kitIndexB = savedIdxB;
+        setCurrentKitIndex(savedIdx);
+        if (kitStateStale) {
+            this.prefs.edit().putInt(KEY_KIT_INDEX, savedIdx)
+                    .putInt("kit_index_B", savedIdx).apply();
+        }
         if (savedMode >= BANK_A && savedMode <= LAYER_AB) this.bankMode = savedMode;
 
         if (this.audioEngine == null) {
@@ -456,13 +459,13 @@ public class MainActivity extends Activity {
 
     static int access$1208(MainActivity x0) {
         int i = x0.kitIndex;
-        x0.kitIndex = i + 1;
+        x0.setCurrentKitIndex(i + 1);
         return i;
     }
 
     static int access$1210(MainActivity x0) {
         int i = x0.kitIndex;
-        x0.kitIndex = i - 1;
+        x0.setCurrentKitIndex(i - 1);
         return i;
     }
 
@@ -1353,8 +1356,7 @@ public class MainActivity extends Activity {
         } else if (cc == ccKitPrev
                 && (System.currentTimeMillis() - ccStepDebounceMs[cc] > 100)) {
             ccStepDebounceMs[cc] = System.currentTimeMillis();
-            // Kit Prev — bank-aware: Bank B mode changes Bank B's kit (kitIndexB),
-            // otherwise Bank A's (kitIndex). changeKitBy also updates txtKitName.
+            // Kit navigation always updates the shared kit index for both banks.
             runOnUiThread(() -> changeKitBy(-1));
 
         } else if (cc == ccKitNext
@@ -1444,8 +1446,9 @@ public class MainActivity extends Activity {
                         ccKitDebounceRunnable = null;
                         if (t >= 1 && t <= MIDI_CC_KIT_MAX && t != kitIndex) {
                             saveKitToMemory(kitIndex);
-                            kitIndex = t;
-                            prefs.edit().putInt(KEY_KIT_INDEX, kitIndex).commit();
+                            setCurrentKitIndex(t);
+                            prefs.edit().putInt(KEY_KIT_INDEX, kitIndex)
+                                    .putInt("kit_index_B", kitIndex).commit();
                             loadKitFromMemory(kitIndex);   // updates txtKitName + reloads pad samples
                         }
                     };
@@ -1547,6 +1550,7 @@ public class MainActivity extends Activity {
     private void playPadSoundImmediate(int index, float velocityScale) {
         try {
             activePadFocus = index;
+            ensureSelectedPadDelayEnabled(index);
             runOnUiThread(this::updateKitTelemetry);
             // Bank A: plays when bankMode is BANK_A or LAYER_AB
             if (bankMode != BANK_B) {
@@ -2368,6 +2372,7 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSoundEffectsEnabled(false);
         this.prefs = getSharedPreferences(PREF_NAME, 0);
         boolean proModeControls = BuildConfig.FLAVOR.equals("pro");
+        this.delayParameterMode = prefs.getBoolean("active_pad_delay_mode", false);
         this.activeParameterModePreferenceKey = proModeControls
                 ? "active_pad_parameter_mode_v2" : "active_pad_parameter_mode";
         int defaultParameterMode = proModeControls ? PARAMETER_KIT : PARAMETER_PITCH;
@@ -2399,6 +2404,7 @@ public class MainActivity extends Activity {
         this.btnModePitch = (Button) findViewById(R.id.btnModePitch);
         this.btnModeVolume = (Button) findViewById(R.id.btnModeVolume);
         this.btnModeExit = (Button) findViewById(R.id.btnModeExit);
+        this.btnDelayMode = (Button) findViewById(R.id.btnDelayMode);
         this.btnPadEdit = (Button) findViewById(R.id.btnPadEdit);
         // Velocity Sensitivity toggle button
         this.btnVelocity = (Button) findViewById(R.id.btnVelocity);
@@ -2608,6 +2614,10 @@ public class MainActivity extends Activity {
         if (btnModePitch != null) btnModePitch.setOnClickListener(v -> setActiveParameterMode(PARAMETER_PITCH));
         if (btnModeVolume != null) btnModeVolume.setOnClickListener(v -> setActiveParameterMode(PARAMETER_VOLUME));
         if (btnModeExit != null) btnModeExit.setOnClickListener(v -> setActiveParameterMode(PARAMETER_KIT));
+        if (btnDelayMode != null) {
+            btnDelayMode.setOnClickListener(v -> setDelayParameterMode(!delayParameterMode));
+            updateDelayParameterModeButton();
+        }
         if (btnModeKit == null && this.btnParameterMode != null) {
             this.btnParameterMode.setOnClickListener(v -> showParameterModeDialog());
         }
@@ -2617,9 +2627,7 @@ public class MainActivity extends Activity {
         this.editMode = this.prefs.getBoolean(KEY_EDIT_MODE, false);
         int i = this.prefs.getInt(KEY_KIT_INDEX, 1);
         this.kitIndex = Math.max(1, Math.min(MAX_KITS, i));
-        // Restore Bank B's independent kit index (defaults to kitIndex for backward compat)
-        this.kitIndexB = Math.max(1,
-                Math.min(MAX_KITS, this.prefs.getInt("kit_index_B", this.kitIndex)));
+        this.kitIndexB = this.kitIndex;
         // Restore Bank mode (A / B / A+B Layer)
         this.bankMode = this.prefs.getInt("bank_mode", BANK_A);
         updateBankToggleButton();
@@ -2979,6 +2987,7 @@ public class MainActivity extends Activity {
                 padDelayTimeB[pad] = progress;
             }
         }
+        updateKitTelemetry();
         saveKitToMemory(kitIndex);
     }
 
@@ -3011,7 +3020,7 @@ public class MainActivity extends Activity {
                 }
             }
             int next = current < 0 ? (amount > 0 ? 0 : sounds.size() - 1)
-                    : (current + amount + sounds.size()) % sounds.size();
+                    : ((current + amount) % sounds.size() + sounds.size()) % sounds.size();
             applyInstrumentSound(pad, sounds.get(next));
             return;
         }
@@ -3028,14 +3037,24 @@ public class MainActivity extends Activity {
         }
         persistPadControlValues(pad);
         refreshSeekBarsForCurrentBankAndPad();
+        updateKitTelemetry();
         saveKitToMemory(kitIndex);
     }
 
     private void stepPlusMinus(int direction) {
+        stepPlusMinus(direction, 1);
+    }
+
+    private void stepPlusMinus(int direction, int amount) {
+        int delta = direction * amount;
         if (btnModeKit == null) {
-            changeKitBy(direction);
+            changeKitBy(delta);
+        } else if (delayParameterMode) {
+            adjustDelayTime(delta);
+        } else if (activeParameterMode == PARAMETER_KIT) {
+            changeKitBy(delta);
         } else {
-            adjustActiveParameter(direction);
+            adjustActiveParameter(delta);
         }
     }
 
@@ -3055,6 +3074,7 @@ public class MainActivity extends Activity {
         setToggleStyle(btnModeVolume, activeParameterMode == PARAMETER_VOLUME
                 ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
         if (btnModeInst != null) btnModeInst.setText("INST");
+        updateDelayParameterModeButton();
         updateKitTelemetry();
     }
 
@@ -3063,6 +3083,41 @@ public class MainActivity extends Activity {
         activeParameterMode = mode;
         prefs.edit().putInt(activeParameterModePreferenceKey, mode).apply();
         updateParameterModeButton();
+    }
+
+    private void setDelayParameterMode(boolean enabled) {
+        delayParameterMode = enabled;
+        prefs.edit().putBoolean("active_pad_delay_mode", enabled).apply();
+        updateDelayParameterModeButton();
+        updateKitTelemetry();
+    }
+
+    private void updateDelayParameterModeButton() {
+        if (btnDelayMode == null) return;
+        btnDelayMode.setText(delayParameterMode ? "DLY ON" : "DLY");
+        setToggleStyle(btnDelayMode, delayParameterMode
+                ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+    }
+
+    private void ensureSelectedPadDelayEnabled(int pad) {
+        if (!delayParameterMode || pad < 0 || pad >= PAD_COUNT) return;
+        boolean updateBankA = bankMode != BANK_B;
+        boolean updateBankB = bankMode != BANK_A;
+        boolean changed = false;
+        if (updateBankA && !padDelayOn[pad]) {
+            padDelayOn[pad] = true;
+            changed = true;
+        }
+        if (updateBankB && !padDelayOnB[pad]) {
+            padDelayOnB[pad] = true;
+            changed = true;
+        }
+        if (!changed) return;
+        persistPadControlValues(pad);
+        runOnUiThread(() -> {
+            if (selectedPad == pad) refreshSeekBarsForCurrentBankAndPad();
+            refreshActivePadDelayCheck();
+        });
     }
 
     private void activateInstrumentMode() {
@@ -3233,7 +3288,10 @@ public class MainActivity extends Activity {
         String mode;
         String value;
         boolean bankB = bankMode == BANK_B;
-        if (activeParameterMode == PARAMETER_KIT) {
+        if (delayParameterMode) {
+            mode = "Delay Time";
+            value = Math.round(bankB ? padDelayTimeB[pad] : padDelayTime[pad]) + " ms";
+        } else if (activeParameterMode == PARAMETER_KIT) {
             mode = "Kit Change";
             value = "Kit " + (bankB ? kitIndexB : kitIndex);
         } else if (activeParameterMode == PARAMETER_INSTRUMENT) {
@@ -3904,6 +3962,7 @@ public class MainActivity extends Activity {
                 MainActivity.this.lastHitTime[this.index] = now;
                 MainActivity.this.activePointerId[this.index] = pointerId;
                 MainActivity.this.activePadFocus = this.index;
+                MainActivity.this.ensureSelectedPadDelayEnabled(this.index);
                 MainActivity.this.updateKitTelemetry();
                 MainActivity.this.startPadLed(this.index);
                 if (MainActivity.this.themeMode) {
@@ -5494,6 +5553,7 @@ public class MainActivity extends Activity {
             Log.w(TAG, "loadKitFromMemory: audioEngine is null, skipping load for kitNo=" + kitNo);
             return;
         }
+        setCurrentKitIndex(kitNo);
         Log.i(TAG, "loadKitFromMemory: loading kitNo=" + kitNo);
         if (kitNo >= 1 && kitNo <= this.presetKitNames.length) {
             this.currentPresetKit = kitNo - 1;
@@ -5565,7 +5625,8 @@ public class MainActivity extends Activity {
         // load, restart). Some paths only bump kitIndex in memory; without this,
         // an app restart could come back on whatever index was in prefs (often 1).
         // commit() (not apply()) — synchronous write survives immediate process kill.
-        prefs.edit().putInt(KEY_KIT_INDEX, kitNo).commit();
+        prefs.edit().putInt(KEY_KIT_INDEX, kitNo)
+                .putInt("kit_index_B", kitNo).commit();
         this.kitLoadExecutor.execute(() ->
                 loadKitSamplesBackground(kA, kBk, gen, fallbackPresetA, fallbackPresetB));
     }
@@ -6306,36 +6367,21 @@ public class MainActivity extends Activity {
     // ── Kit navigation helpers ─────────────────────────────────────────────────
 
     /** Single kit step; safe to call from any thread that owns the UI. */
+    private void setCurrentKitIndex(int kit) {
+        int sharedKit = Math.max(1, Math.min(MAX_KITS, kit));
+        this.kitIndex = sharedKit;
+        this.kitIndexB = sharedKit;
+    }
+
     private void changeKitBy(int direction) {
-        if (bankMode == BANK_B) {
-            // ── Bank B mode: change Bank B's kit independently ──────────────
-            int newKitB = kitIndexB + direction;
-            if (newKitB >= 1 && newKitB <= MAX_KITS) {
-                saveKitToMemory(kitIndex);           // flush Bank B to kitIndexB (see saveKitToMemory)
-                kitIndexB = newKitB;
-                prefs.edit().putInt("kit_index_B", kitIndexB).commit();
-                loadKitFromMemory(kitIndex);         // reloads Bank B from new kitIndexB
-                Toast.makeText(this,
-                    "🅱️ Bank B → Kit " + kitIndexB, Toast.LENGTH_SHORT).show();
-            }
-        } else {
-            // ── Bank A (or Layer) mode: change Bank A's kit ─────────────────
-            if (direction < 0) {
-                if (kitIndex > 1) {
-                    saveKitToMemory(kitIndex);
-                    kitIndex--;
-                    prefs.edit().putInt(KEY_KIT_INDEX, kitIndex).commit();
-                    loadKitFromMemory(kitIndex);
-                }
-            } else {
-                if (kitIndex < MAX_KITS) {
-                    saveKitToMemory(kitIndex);
-                    kitIndex++;
-                    prefs.edit().putInt(KEY_KIT_INDEX, kitIndex).commit();
-                    loadKitFromMemory(kitIndex);
-                }
-            }
-        }
+        int target = kitIndex + direction;
+        if (target < 1 || target > MAX_KITS) return;
+        saveKitToMemory(kitIndex);
+        setCurrentKitIndex(target);
+        prefs.edit().putInt(KEY_KIT_INDEX, target)
+                .putInt("kit_index_B", target).commit();
+        loadKitFromMemory(target);
+        Toast.makeText(this, "Kit " + target, Toast.LENGTH_SHORT).show();
     }
 
     // ── Favorite Kit Bank (MainActivity) ──────────────────────────────────────
@@ -6417,11 +6463,11 @@ public class MainActivity extends Activity {
         }
         saveKitToMemory(kitIndex);   // don't lose current setup
         kitIndex = favKitA[slot];
-        kitIndexB = favKitB[slot] >= 1 ? favKitB[slot] : kitIndex;
+        setCurrentKitIndex(favKitA[slot]);
         bankMode = favBank[slot];
         prefs.edit()
             .putInt(KEY_KIT_INDEX, kitIndex)
-            .putInt("kit_index_B", kitIndexB)
+            .putInt("kit_index_B", kitIndex)
             .putInt("bank_mode",   bankMode)
             .commit();
         loadKitFromMemory(kitIndex);
@@ -6447,8 +6493,7 @@ public class MainActivity extends Activity {
 
     /**
      * Attaches a hold-to-repeat touch listener to a kit nav button.
-     * Behaviour: tap = 1 step; hold 500 ms → starts repeating at 300 ms,
-     * accelerates to 120 ms → 60 ms → 30 ms (Roland SPD-20 Pro feel).
+     * A short press steps once; holding repeats with a gradually shorter interval.
      */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void setupKitHoldButton(Button btn, final int direction) {
@@ -6457,21 +6502,25 @@ public class MainActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     v.setPressed(true);
                     stepPlusMinus(direction);
-                    if (activeParameterMode != PARAMETER_KIT) return true;
                     kitRepeatRunnable = new Runnable() {
                         private int step = 0;
                         @Override public void run() {
-                            if (btnModeKit != null && activeParameterMode != PARAMETER_KIT) {
-                                kitRepeatRunnable = null;
-                                return;
-                            }
                             step++;
-                            stepPlusMinus(direction);
-                            long delay = step < 5 ? 300L : step < 15 ? 120L : step < 30 ? 60L : 30L;
+                            int amount = delayParameterMode && btnModeKit != null
+                                    ? (step < 5 ? 2 : 5)
+                                    : (btnModeKit == null
+                                    || activeParameterMode == PARAMETER_KIT
+                                    || activeParameterMode == PARAMETER_INSTRUMENT ? 1 : 2);
+                            stepPlusMinus(direction, amount);
+                            long delay = step < 5 ? 250L : step < 15 ? 120L : 70L;
+                            if (!delayParameterMode
+                                    && activeParameterMode == PARAMETER_INSTRUMENT) {
+                                delay = Math.max(delay, 220L);
+                            }
                             kitRepeatHandler.postDelayed(this, delay);
                         }
                     };
-                    kitRepeatHandler.postDelayed(kitRepeatRunnable, 500);
+                    kitRepeatHandler.postDelayed(kitRepeatRunnable, 450);
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
@@ -6504,15 +6553,10 @@ public class MainActivity extends Activity {
                     int target = Integer.parseInt(s);
                     if (target >= 1 && target <= MAX_KITS) {
                         saveKitToMemory(kitIndex);
-                        if (bankMode == BANK_B) {
-                            // Jump Bank B's kit independently
-                            kitIndexB = target;
-                            prefs.edit().putInt("kit_index_B", kitIndexB).commit();
-                        } else {
-                            kitIndex = target;
-                            prefs.edit().putInt(KEY_KIT_INDEX, kitIndex).commit();
-                        }
-                        loadKitFromMemory(kitIndex);
+                        setCurrentKitIndex(target);
+                        prefs.edit().putInt(KEY_KIT_INDEX, target)
+                                .putInt("kit_index_B", target).commit();
+                        loadKitFromMemory(target);
                     } else {
                         Toast.makeText(this, "1 se " + MAX_KITS + " ke beech daalo!", Toast.LENGTH_SHORT).show();
                     }

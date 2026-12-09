@@ -6,9 +6,13 @@ Standalone copy of the `gradle_build` Pro flavor. Its Android application ID is
 
 ## Active Pad parameters
 
-The `-` and `+` buttons are shared controls. They start in **Kit Change** mode;
-choose **INST**, **PITCH**, or **VOL** to edit only the active pad, and use
-**EXIT** to return to kit changes. **INST** opens a series picker with all 621
+The kit number is shared by Banks A and B. Pad instruments, pitch, volume, and
+delay settings are stored separately per bank. The `-` and `+` buttons are
+shared controls; holding either repeats and accelerates. They start in
+**Kit Change** mode; choose **INST**, **PITCH**, or **VOL** to edit the active
+pad, or enable **DLY** beside the bank controls to turn on delay for each newly
+selected pad and use `-`/`+` for that pad's delay time. **EXIT** returns to kit
+changes. **INST** opens a series picker with all 621
 bundled SPD-20 WAVs, grouped by series, plus the existing built-in series and
 folder import. The first SPD-20 database load extracts about 48 MB into app
 storage. The LCD shows the active mode, pad, and value beside the kit name.

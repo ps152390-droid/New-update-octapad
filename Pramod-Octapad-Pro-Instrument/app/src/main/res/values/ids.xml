@@ -7,5 +7,6 @@
     <item name="btnModePitch" type="id" />
     <item name="btnModeVolume" type="id" />
     <item name="btnModeExit" type="id" />
+    <item name="btnDelayMode" type="id" />
     <item name="txtKitTelemetry" type="id" />
 </resources>
