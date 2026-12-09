@@ -155,6 +155,7 @@ struct Voice {
     bool    delayOn    = false;
     float   delayLevel = 0.f;
     int     delayOffset= 0;
+    int     delayFreshFrames = 0; // Prevent a reused voice from echoing the previous pad.
     // 3-band tone EQ (low-shelf/mid-peak/high-shelf) — shapes the dry hit AND,
     // since the delay buffer stores the post-EQ output, the echoes too.
     // Separate filter state per channel so L and R retain their stereo image.
@@ -648,7 +649,9 @@ public:
                     if (v.delayOn && v.delayOffset > 0 && v.delayOffset < DELAY_BUF_SIZE) {
                         int ri = ((dw + i - v.delayOffset) % DELAY_BUF_SIZE
                                   + DELAY_BUF_SIZE) % DELAY_BUF_SIZE;
-                        echoMono = delayBuf[vi][ri] * v.delayLevel;
+                        if (v.delayFreshFrames >= v.delayOffset) {
+                            echoMono = delayBuf[vi][ri] * v.delayLevel;
+                        }
                     }
 
                     // Mix to output — apply pan law to L/R (mono output: pan ignored).
@@ -659,6 +662,7 @@ public:
                         out[i] += sampMono + echoMono;
                     }
 
+                    if (v.delayFreshFrames < DELAY_BUF_SIZE) v.delayFreshFrames++;
                     // Advance position (in frames) by combined speed×pitch rate
                     v.pitchAcc += rate - 1.f;
                     int extra = (int)v.pitchAcc;
@@ -822,6 +826,7 @@ public:
             // Use actual sampleRate for delay offset calculation (not hardcoded 44.1)
             v.delayOffset = c.delayOn ? (int)(c.delayMs * (sampleRate / 1000.0f)) : 0;
             if (v.delayOffset >= DELAY_BUF_SIZE) v.delayOffset = DELAY_BUF_SIZE - 1;
+            v.delayFreshFrames = 0;
 
             // 3-band EQ: low-shelf @150Hz, mid-peak @1kHz (Q=0.9), high-shelf @6kHz.
             // Coefficients only need recomputing once per note-on (not per-sample).
