@@ -97,6 +97,30 @@ public class LoopsActivity extends Activity implements DialogInterface.OnClickLi
     private static final int REQ_SAVE_LOOP_FOLDER = 6002;
     private static final int REQ_PICK_FILE_SOUND  = 6010;
     public static LoopsActivity globalInstance;
+
+    public float getTempoBpm() {
+        return Math.max(12f, Math.min(240f, currentSpeed * 120f));
+    }
+
+    public void adjustTempoByBpm(int amount) {
+        float bpm = Math.max(12f, Math.min(240f, getTempoBpm() + amount));
+        float speed = bpm / 120f;
+        if (seekTempo != null) seekTempo.setProgress(Math.round(speed * 100f));
+        currentSpeed = speed;
+        if (txtTempoVal != null) {
+            txtTempoVal.setText(String.format(java.util.Locale.US, "%.0f BPM (%.3fx)",
+                    bpm, speed));
+        }
+        SharedPreferences.Editor editor = prefs.edit()
+                .putFloat("tempo_sync_global_speed", speed);
+        if (!isTempoSync) {
+            editor.putFloat("loop_speed_ch_" + loopChannelIndex, speed)
+                    .putFloat("loop_presync_speed_ch_" + loopChannelIndex, speed);
+        }
+        editor.apply();
+        updateAllActiveLoops();
+    }
+
     /**
      * Full APK only: set to true just before we reorder MainActivity to front
      * so onPause() knows NOT to stop the currently-playing loops.
@@ -3869,6 +3893,12 @@ public class LoopsActivity extends Activity implements DialogInterface.OnClickLi
             if (txtTempoVal != null) txtTempoVal.setText(String.format(java.util.Locale.US, "%.0f BPM (%.1fx)", spd * 120f, spd));
             if (txtPitchVal != null) txtPitchVal.setText(String.format(java.util.Locale.US, "%.2fx", pit));
         } else {
+            float spd = Math.max(0.1f, Math.min(2f,
+                    this.prefs.getFloat("tempo_sync_global_speed", 1f)));
+            if (seekTempo != null) seekTempo.setProgress(Math.round(spd * 100f));
+            this.currentSpeed = spd;
+            if (txtTempoVal != null) txtTempoVal.setText(String.format(
+                    java.util.Locale.US, "%.0f BPM (%.3fx)", spd * 120f, spd));
             // Sync is ON: save pre-sync backup for this kit (first visit under sync).
             // If backup already exists we skip — never overwrite with the sync value.
             if (!this.prefs.contains("loop_presync_speed_ch_" + loopChannelIndex)) {

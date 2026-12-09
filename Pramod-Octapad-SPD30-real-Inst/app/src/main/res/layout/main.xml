@@ -433,7 +433,7 @@
                             android:layout_width="0dp"
                             android:minWidth="120dp"
                             android:layout_weight="1"
-                            android:max="24" />
+                            android:max="36" />
 
                         <TextView
                             android:id="@+id/txtPitchValue"
@@ -452,7 +452,7 @@
             <LinearLayout
                 android:id="@+id/titleBar"
                 android:layout_width="match_parent"
-                android:layout_height="30dp"
+                android:layout_height="40dp"
                 android:layout_marginTop="5dp"
                 android:background="#ff242628"
                 android:gravity="center_vertical"
@@ -471,22 +471,23 @@
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
-                <Button android:id="@+id/btnModeInst" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="INST" />
-                <Button android:id="@+id/btnBankA" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="A" />
-                <Button android:id="@+id/btnBankB" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="B" />
-                <Button android:id="@+id/btnBankAB" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="A+B" />
-                <Button android:id="@+id/btnDelayMode" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="DLY" />
+                <Button android:id="@+id/btnModeInst" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="INST" />
+                <Button android:id="@+id/btnBankA" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="A" />
+                <Button android:id="@+id/btnBankB" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="B" />
+                <Button android:id="@+id/btnBankAB" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="A+B" />
+                <Button android:id="@+id/btnDelayMode" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="DLY" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="30dp"
+                android:layout_height="40dp"
                 android:orientation="horizontal">
-                <Button android:id="@+id/btnModeKit" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="KIT" />
-                <Button android:id="@+id/btnModePitch" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="PITCH" />
-                <Button android:id="@+id/btnModeVolume" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="VOL" />
-                <Button android:id="@+id/btnDecayMode" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="DECAY" />
-                <Button android:id="@+id/btnModeExit" style="@style/SpdControlButton" android:layout_height="26dp" android:textSize="8sp" android:text="EXIT" />
+                <Button android:id="@+id/btnModeKit" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="KIT" />
+                <Button android:id="@+id/btnModePitch" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="PITCH" />
+                <Button android:id="@+id/btnModeVolume" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="VOL" />
+                <Button android:id="@+id/btnDecayMode" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="DECAY" />
+                <Button android:id="@+id/btnModeExit" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="EXIT" />
+                <Button android:id="@+id/btnReset" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="RESET" />
             </LinearLayout>
 
             <LinearLayout

@@ -230,7 +230,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:max="24"
+                            android:max="36"
                             android:progressBackgroundTint="#ff55595c"
                             android:progressTint="#ff168bff"
                             android:thumbTint="#ff73c8ff" />
@@ -334,6 +334,7 @@
                 <Button android:id="@id/btnModeVolume" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="VOLUME" />
                 <Button android:id="@+id/btnDecayMode" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="DECAY" />
                 <Button android:id="@id/btnModeExit" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="EXIT" />
+                <Button android:id="@+id/btnReset" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="RESET" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
