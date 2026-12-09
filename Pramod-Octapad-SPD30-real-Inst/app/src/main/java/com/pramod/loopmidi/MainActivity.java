@@ -63,7 +63,14 @@ public class MainActivity extends Activity {
     private static final String KEY_TRIM_NEW_SOUND = "pad_trim_new_sound";
     private static final int MAX_KITS = 400;
     private static final int MIDI_CC_KIT_MAX = 100;
+    private static final int MAX_DELAY_TIME_MS = 500;
     private static final int PAD_COUNT = 8;
+    private static final int PITCH_MIN_SEMITONES = -12;
+    private static final int PITCH_MAX_SEMITONES = 12;
+    private static final String[] PITCH_NOTE_NAMES = {
+            "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
+    };
+    private static final int PITCH_SEMITONES_PER_OCTAVE = 12;
     private static final int PARAMETER_INSTRUMENT = 0;
     private static final int PARAMETER_PITCH = 1;
     private static final int PARAMETER_VOLUME = 2;
@@ -1572,8 +1579,8 @@ public class MainActivity extends Activity {
                     this.audioEngine.playSample(index, sampleData, vol, 1.0f, this.padPitch[index] * this.drumMasterPitch, 0,
                         this.padDelayOn[index], this.padDelayTime[index], this.padDelayLevel[index],
                         this.padEqLow[index], this.padEqMid[index], this.padEqHigh[index],
-                        this.padChokeGroup[index], this.padDecayOn[index] ? this.padDecayMs[index] : 0.0f,
-                        0.0f, this.padPan[index]);
+                        this.padChokeGroup[index], 0.0f,
+                        this.padDecayOn[index] ? this.padDecayMs[index] : 0.0f, this.padPan[index]);
                 }
             }
             // Bank B: plays when bankMode is BANK_B or LAYER_AB — uses voice slots 8-15
@@ -1584,8 +1591,8 @@ public class MainActivity extends Activity {
                     this.audioEngine.playSample(index + 8, sampleDataB, volB, 1.0f, this.padPitchB[index] * this.drumMasterPitch, 0,
                         this.padDelayOnB[index], this.padDelayTimeB[index], this.padDelayLevelB[index],
                         this.padEqLowB[index], this.padEqMidB[index], this.padEqHighB[index],
-                        this.padChokeGroupB[index], this.padDecayOnB[index] ? this.padDecayMsB[index] : 0.0f,
-                        0.0f, this.padPanB[index]);
+                        this.padChokeGroupB[index], 0.0f,
+                        this.padDecayOnB[index] ? this.padDecayMsB[index] : 0.0f, this.padPanB[index]);
                 }
             }
             postActivePadFocusUi(index);
@@ -1799,21 +1806,22 @@ public class MainActivity extends Activity {
             if (updateBankA) padVolume[pad] = Math.max(0f, Math.min(1f, padVolume[pad] + delta));
             if (updateBankB) padVolumeB[pad] = Math.max(0f, Math.min(1f, padVolumeB[pad] + delta));
         } else if ("pitch".equals(action)) {
-            float pitch = 0.5f + controlValue;
+            float pitch = pitchRatioForProgress(Math.round(controlValue
+                    * (PITCH_MAX_SEMITONES - PITCH_MIN_SEMITONES)));
             if (updateBankA) padPitch[pad] = pitch;
             if (updateBankB) padPitchB[pad] = pitch;
         } else if ("pitch_minus".equals(action) || "pitch_plus".equals(action)) {
-            float delta = action.endsWith("_minus") ? -0.01f : 0.01f;
-            if (updateBankA) padPitch[pad] = Math.max(0.5f, Math.min(1.5f, padPitch[pad] + delta));
-            if (updateBankB) padPitchB[pad] = Math.max(0.5f, Math.min(1.5f, padPitchB[pad] + delta));
+            int semitones = action.endsWith("_minus") ? -1 : 1;
+            if (updateBankA) padPitch[pad] = stepPitchBySemitones(padPitch[pad], semitones);
+            if (updateBankB) padPitchB[pad] = stepPitchBySemitones(padPitchB[pad], semitones);
         } else if ("delay_toggle".equals(action)) {
             boolean enabled = value >= 64;
             if (updateBankA) padDelayOn[pad] = enabled;
             if (updateBankB) padDelayOnB[pad] = enabled;
         } else if ("delay_minus".equals(action) || "delay_plus".equals(action)) {
             float delta = action.endsWith("_minus") ? -10f : 10f;
-            if (updateBankA) padDelayTime[pad] = Math.max(0f, Math.min(500f, padDelayTime[pad] + delta));
-            if (updateBankB) padDelayTimeB[pad] = Math.max(0f, Math.min(500f, padDelayTimeB[pad] + delta));
+            if (updateBankA) padDelayTime[pad] = clampDelayTimeMs(padDelayTime[pad] + delta);
+            if (updateBankB) padDelayTimeB[pad] = clampDelayTimeMs(padDelayTimeB[pad] + delta);
         } else {
             return;
         }
@@ -1853,12 +1861,13 @@ public class MainActivity extends Activity {
             if (updateBankA) padVolume[pad] = Math.max(0f, Math.min(1f, padVolume[pad] + delta));
             if (updateBankB) padVolumeB[pad] = Math.max(0f, Math.min(1f, padVolumeB[pad] + delta));
         } else if ("pitch_minus".equals(action) || "pitch_plus".equals(action)) {
-            if (updateBankA) padPitch[pad] = Math.max(0.5f, Math.min(1.5f, padPitch[pad] + delta));
-            if (updateBankB) padPitchB[pad] = Math.max(0.5f, Math.min(1.5f, padPitchB[pad] + delta));
+            int semitones = action.endsWith("_minus") ? -1 : 1;
+            if (updateBankA) padPitch[pad] = stepPitchBySemitones(padPitch[pad], semitones);
+            if (updateBankB) padPitchB[pad] = stepPitchBySemitones(padPitchB[pad], semitones);
         } else if ("delay_minus".equals(action) || "delay_plus".equals(action)) {
             float delayDelta = action.endsWith("_minus") ? -10f : 10f;
-            if (updateBankA) padDelayTime[pad] = Math.max(0f, Math.min(500f, padDelayTime[pad] + delayDelta));
-            if (updateBankB) padDelayTimeB[pad] = Math.max(0f, Math.min(500f, padDelayTimeB[pad] + delayDelta));
+            if (updateBankA) padDelayTime[pad] = clampDelayTimeMs(padDelayTime[pad] + delayDelta);
+            if (updateBankB) padDelayTimeB[pad] = clampDelayTimeMs(padDelayTimeB[pad] + delayDelta);
         } else if ("delay_toggle".equals(action)) {
             boolean enabled = !getPadDelayEnabled(pad);
             if (updateBankA) padDelayOn[pad] = enabled;
@@ -2974,9 +2983,45 @@ public class MainActivity extends Activity {
         }
     }
 
+    private float clampDelayTimeMs(float delayMs) {
+        return Math.max(0f, Math.min(MAX_DELAY_TIME_MS, delayMs));
+    }
+
+    private void updatePitchValue(SeekBar seekBar, TextView valueView) {
+        if (seekBar != null && valueView != null) {
+            valueView.setText(pitchNoteForProgress(seekBar.getProgress()));
+        }
+    }
+
+    private int pitchProgressForRatio(float ratio) {
+        double semitones = PITCH_SEMITONES_PER_OCTAVE * (Math.log(Math.max(0.001f, ratio)) / Math.log(2.0));
+        int progress = (int) Math.round(semitones) - PITCH_MIN_SEMITONES;
+        return Math.max(0, Math.min(PITCH_MAX_SEMITONES - PITCH_MIN_SEMITONES, progress));
+    }
+
+    private float pitchRatioForProgress(int progress) {
+        int clamped = Math.max(0, Math.min(
+                PITCH_MAX_SEMITONES - PITCH_MIN_SEMITONES, progress));
+        int semitones = PITCH_MIN_SEMITONES + clamped;
+        return (float) Math.pow(2.0, semitones / (double) PITCH_SEMITONES_PER_OCTAVE);
+    }
+
+    private String pitchNoteForProgress(int progress) {
+        int clamped = Math.max(0, Math.min(
+                PITCH_MAX_SEMITONES - PITCH_MIN_SEMITONES, progress));
+        int semitones = PITCH_MIN_SEMITONES + clamped;
+        int note = Math.floorMod(semitones, PITCH_SEMITONES_PER_OCTAVE);
+        int octave = 4 + Math.floorDiv(semitones, PITCH_SEMITONES_PER_OCTAVE);
+        return PITCH_NOTE_NAMES[note] + octave;
+    }
+
+    private String pitchNoteForRatio(float ratio) {
+        return pitchNoteForProgress(pitchProgressForRatio(ratio));
+    }
+
     private void updateAllSeekBarPercentageValues() {
         updateSeekBarPercentageValue(this.seekVolume, this.txtVolumeValue);
-        updateSeekBarPercentageValue(this.seekPitch, this.txtPitchValue);
+        updatePitchValue(this.seekPitch, this.txtPitchValue);
         updateSeekBarPercentageValue(this.seekMasterVolume, this.txtMasterVolumeValue);
         updateSeekBarPercentageValue(this.seekMasterPitch, this.txtMasterPitchValue);
         updateSeekBarPercentageValue(this.seekAttack, this.txtAttackValue);
@@ -3011,11 +3056,10 @@ public class MainActivity extends Activity {
         if (pad < 0 || pad >= 8) return;
         selectedPad = pad;
         if (txtSelectedPad != null) txtSelectedPad.setText("Selected: PAD " + (pad + 1));
-        refreshSeekBarsForCurrentBankAndPad();
-        int previousProgress = seekDelayTime.getProgress();
-        int progress = Math.max(0, Math.min(seekDelayTime.getMax(), previousProgress + amount));
+        int previousProgress = Math.round(bankMode == BANK_B
+                ? padDelayTimeB[pad] : padDelayTime[pad]);
+        int progress = Math.max(0, Math.min(MAX_DELAY_TIME_MS, previousProgress + amount));
         if (progress == previousProgress) return;
-        seekDelayTime.setProgress(progress);
         if (bankMode == BANK_B) {
             padDelayTimeB[pad] = progress;
         } else {
@@ -3024,8 +3068,13 @@ public class MainActivity extends Activity {
                 padDelayTimeB[pad] = progress;
             }
         }
+        seekDelayTime.setProgress(progress);
         updateKitTelemetry();
         saveKitToMemory(kitIndex);
+    }
+
+    private float stepPitchBySemitones(float pitch, int amount) {
+        return pitchRatioForProgress(pitchProgressForRatio(pitch) + amount);
     }
 
     private String selectedPadLabel(int index) {
@@ -3110,13 +3159,13 @@ public class MainActivity extends Activity {
 
         boolean updateBankB = bankMode == BANK_B || bankMode == LAYER_AB;
         boolean updateBankA = bankMode != BANK_B;
-        float delta = amount * 0.01f;
         if (activeParameterMode == PARAMETER_VOLUME) {
+            float delta = amount * 0.01f;
             if (updateBankA) padVolume[pad] = Math.max(0f, Math.min(1f, padVolume[pad] + delta));
             if (updateBankB) padVolumeB[pad] = Math.max(0f, Math.min(1f, padVolumeB[pad] + delta));
         } else {
-            if (updateBankA) padPitch[pad] = Math.max(0.5f, Math.min(1.5f, padPitch[pad] + delta));
-            if (updateBankB) padPitchB[pad] = Math.max(0.5f, Math.min(1.5f, padPitchB[pad] + delta));
+            if (updateBankA) padPitch[pad] = stepPitchBySemitones(padPitch[pad], amount);
+            if (updateBankB) padPitchB[pad] = stepPitchBySemitones(padPitchB[pad], amount);
             syncPadPitchToAudioEngine(pad);
         }
         persistPadControlValues(pad);
@@ -3424,7 +3473,7 @@ public class MainActivity extends Activity {
             value = Math.round((bankB ? padVolumeB[pad] : padVolume[pad]) * 100f) + "%";
         } else {
             mode = "Pitch";
-            value = Math.round((bankB ? padPitchB[pad] : padPitch[pad]) * 100f) + "%";
+            value = pitchNoteForRatio(bankB ? padPitchB[pad] : padPitch[pad]);
         }
         txtKitTelemetry.setText("Parameter: " + mode + "\nPad: " + (pad + 1)
                 + "\nValue: " + value);
@@ -3607,7 +3656,8 @@ public class MainActivity extends Activity {
 
     private void initSeekBars() {
         this.seekVolume.setMax(100);
-        this.seekPitch.setMax(100);
+        this.seekPitch.setMax(PITCH_MAX_SEMITONES - PITCH_MIN_SEMITONES);
+        this.seekDelayTime.setMax(MAX_DELAY_TIME_MS);
         this.        updatePadEffectToggleButtons();
         this.updateAllSeekBarPercentageValues();
         this.seekVolume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { // from class: com.pramod.loopmidi.MainActivity.12
@@ -3645,24 +3695,22 @@ public class MainActivity extends Activity {
         this.seekPitch.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { // from class: com.pramod.loopmidi.MainActivity.13
             @Override // android.widget.SeekBar.OnSeekBarChangeListener
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                updateSeekBarPercentageValue(seekBar, MainActivity.this.txtPitchValue);
-                // ── Bank-aware pitch ───────────────────────────────────────
-                // LAYER_AB → both banks move together so the A+B layer stays in
-                // tune; otherwise the active bank only.
-                if (MainActivity.this.bankMode == BANK_B) {
-                    MainActivity.this.padPitchB[MainActivity.this.selectedPad] = (progress / 100.0f) + 0.5f;
-                } else {
-                    MainActivity.this.padPitch[MainActivity.this.selectedPad] = (progress / 100.0f) + 0.5f;
-                    if (MainActivity.this.bankMode == LAYER_AB) {
-                        MainActivity.this.padPitchB[MainActivity.this.selectedPad] = (progress / 100.0f) + 0.5f;
-                    }
-                }
+                updatePitchValue(seekBar, MainActivity.this.txtPitchValue);
                 if (fromUser) {
+                    float pitch = MainActivity.this.pitchRatioForProgress(progress);
+                    if (MainActivity.this.bankMode == BANK_B) {
+                        MainActivity.this.padPitchB[MainActivity.this.selectedPad] = pitch;
+                    } else {
+                        MainActivity.this.padPitch[MainActivity.this.selectedPad] = pitch;
+                        if (MainActivity.this.bankMode == LAYER_AB) {
+                            MainActivity.this.padPitchB[MainActivity.this.selectedPad] = pitch;
+                        }
+                    }
                     MainActivity.this.syncPadPitchToAudioEngine(MainActivity.this.selectedPad);
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
+                    MainActivity.this.updateKitTelemetry();
                 }
-                MainActivity.this.updateKitTelemetry();
             }
 
             @Override // android.widget.SeekBar.OnSeekBarChangeListener
@@ -3994,7 +4042,7 @@ public class MainActivity extends Activity {
         int pad = this.selectedPad;
         if (bankMode == BANK_B) {
             seekVolume.setProgress((int) (padVolumeB[pad] * 100.0f));
-            seekPitch.setProgress((int) ((padPitchB[pad] - 0.5f) * 100.0f));
+            seekPitch.setProgress(pitchProgressForRatio(padPitchB[pad]));
             if (chkDelay != null) chkDelay.setChecked(padDelayOnB[pad]);
             if (seekDelayTime != null) seekDelayTime.setProgress((int) padDelayTimeB[pad]);
             if (chkDecay != null) chkDecay.setChecked(padDecayOnB[pad]);
@@ -4006,7 +4054,7 @@ public class MainActivity extends Activity {
             if (seekChokeGroup != null) seekChokeGroup.setProgress(padChokeGroupB[pad]);
         } else {
             seekVolume.setProgress((int) (padVolume[pad] * 100.0f));
-            seekPitch.setProgress((int) ((padPitch[pad] - 0.5f) * 100.0f));
+            seekPitch.setProgress(pitchProgressForRatio(padPitch[pad]));
             if (chkDelay != null) chkDelay.setChecked(padDelayOn[pad]);
             if (seekDelayTime != null) seekDelayTime.setProgress((int) padDelayTime[pad]);
             if (chkDecay != null) chkDecay.setChecked(padDecayOn[pad]);
@@ -4027,7 +4075,7 @@ public class MainActivity extends Activity {
         if (sampleData == null) {
             Toast.makeText(this, "No WAV Selected!", 0).show();
         } else {
-            this.audioEngine.playSample(index, sampleData, this.padVolume[index] * this.padGain[index] * this.drumMasterVolume, 1.0f, this.padPitch[index] * this.drumMasterPitch, 0, this.padDelayOn[index], this.padDelayTime[index], this.padDelayLevel[index], this.padEqLow[index], this.padEqMid[index], this.padEqHigh[index], this.padChokeGroup[index], this.padDecayOn[index] ? this.padDecayMs[index] : 0.0f, 0.0f, this.padPan[index]);
+            this.audioEngine.playSample(index, sampleData, this.padVolume[index] * this.padGain[index] * this.drumMasterVolume, 1.0f, this.padPitch[index] * this.drumMasterPitch, 0, this.padDelayOn[index], this.padDelayTime[index], this.padDelayLevel[index], this.padEqLow[index], this.padEqMid[index], this.padEqHigh[index], this.padChokeGroup[index], 0.0f, this.padDecayOn[index] ? this.padDecayMs[index] : 0.0f, this.padPan[index]);
         }
         postActivePadFocusUi(index);
     }
@@ -4100,7 +4148,7 @@ public class MainActivity extends Activity {
                         // ── Bank-aware seekbar refresh ──────────────────────────────
                         if (MainActivity.this.bankMode == BANK_B) {
                             MainActivity.this.seekVolume.setProgress((int) (MainActivity.this.padVolumeB[this.index] * 100.0f));
-                            MainActivity.this.seekPitch.setProgress((int) ((MainActivity.this.padPitchB[this.index] - 0.5f) * 100.0f));
+                            MainActivity.this.seekPitch.setProgress(MainActivity.this.pitchProgressForRatio(MainActivity.this.padPitchB[this.index]));
                             MainActivity.this.chkDelay.setChecked(MainActivity.this.padDelayOnB[this.index]);
                             MainActivity.this.seekDelayTime.setProgress((int) MainActivity.this.padDelayTimeB[this.index]);
                             MainActivity.this.seekDelayLevel.setProgress((int) (MainActivity.this.padDelayLevelB[this.index] * 100.0f));
@@ -4110,7 +4158,7 @@ public class MainActivity extends Activity {
                             MainActivity.this.seekChokeGroup.setProgress(MainActivity.this.padChokeGroupB[this.index]);
                         } else {
                             MainActivity.this.seekVolume.setProgress((int) (MainActivity.this.padVolume[this.index] * 100.0f));
-                            MainActivity.this.seekPitch.setProgress((int) ((MainActivity.this.padPitch[this.index] - 0.5f) * 100.0f));
+                            MainActivity.this.seekPitch.setProgress(MainActivity.this.pitchProgressForRatio(MainActivity.this.padPitch[this.index]));
                             MainActivity.this.chkDelay.setChecked(MainActivity.this.padDelayOn[this.index]);
                             MainActivity.this.seekDelayTime.setProgress((int) MainActivity.this.padDelayTime[this.index]);
                             MainActivity.this.seekDelayLevel.setProgress((int) (MainActivity.this.padDelayLevel[this.index] * 100.0f));
@@ -5709,7 +5757,8 @@ public class MainActivity extends Activity {
             this.padVolume[i] = this.prefs.getFloat("kit_" + kitNo + "_vol_" + i, 0.8f);
             this.padPitch[i] = this.prefs.getFloat("kit_" + kitNo + "_pitch_" + i, 1.0f);
             this.padDelayOn[i] = this.prefs.getBoolean("kit_" + kitNo + "_dlyon_" + i, false);
-            this.padDelayTime[i] = this.prefs.getFloat("kit_" + kitNo + "_dlyt_" + i, 150.0f);
+            this.padDelayTime[i] = clampDelayTimeMs(
+                    this.prefs.getFloat("kit_" + kitNo + "_dlyt_" + i, 150.0f));
             this.padDecayOn[i] = this.prefs.getBoolean("kit_" + kitNo + "_decayon_" + i, false);
             this.padDecayMs[i] = this.prefs.getFloat("kit_" + kitNo + "_decayms_" + i, 150.0f);
             this.padDelayLevel[i] = this.prefs.getFloat("kit_" + kitNo + "_dlyl_" + i, 0.5f);
@@ -5729,7 +5778,8 @@ public class MainActivity extends Activity {
             this.padVolumeB[i]     = this.prefs.getFloat("kit_" + kB + "_B_vol_" + i, 0.8f);
             this.padPitchB[i]      = this.prefs.getFloat("kit_" + kB + "_B_pitch_" + i, 1.0f);
             this.padDelayOnB[i]    = this.prefs.getBoolean("kit_" + kB + "_B_dlyon_" + i, false);
-            this.padDelayTimeB[i]  = this.prefs.getFloat("kit_" + kB + "_B_dlyt_" + i, 150.0f);
+            this.padDelayTimeB[i]  = clampDelayTimeMs(
+                    this.prefs.getFloat("kit_" + kB + "_B_dlyt_" + i, 150.0f));
             this.padDecayOnB[i]    = this.prefs.getBoolean("kit_" + kB + "_B_decayon_" + i, false);
             this.padDecayMsB[i]    = this.prefs.getFloat("kit_" + kB + "_B_decayms_" + i, 150.0f);
             this.padDelayLevelB[i] = this.prefs.getFloat("kit_" + kB + "_B_dlyl_" + i, 0.5f);
@@ -5742,10 +5792,10 @@ public class MainActivity extends Activity {
         }
         if (this.bankMode == BANK_B) {
             this.seekVolume.setProgress((int) (this.padVolumeB[this.selectedPad] * 100.0f));
-            this.seekPitch.setProgress((int) ((this.padPitchB[this.selectedPad] - 0.5f) * 100.0f));
+            this.seekPitch.setProgress(pitchProgressForRatio(this.padPitchB[this.selectedPad]));
         } else {
             this.seekVolume.setProgress((int) (this.padVolume[this.selectedPad] * 100.0f));
-            this.seekPitch.setProgress((int) ((this.padPitch[this.selectedPad] - 0.5f) * 100.0f));
+            this.seekPitch.setProgress(pitchProgressForRatio(this.padPitch[this.selectedPad]));
         }
 
         // Stop voices from the old kit before its sample slots are replaced.
@@ -6066,7 +6116,8 @@ public class MainActivity extends Activity {
                                 float vol   = volArray   != null ? (float) volArray.getDouble(i3)   : 0.8f;
                                 float pitch = pitchArray != null ? (float) pitchArray.getDouble(i3) : 1.0f;
                                 boolean dlyOn  = dlyOnArray != null && dlyOnArray.getBoolean(i3);
-                                float dlyT  = dlyTArray  != null ? (float) dlyTArray.getDouble(i3)  : 150f;
+                                float dlyT  = dlyTArray  != null
+                                        ? clampDelayTimeMs((float) dlyTArray.getDouble(i3)) : 150f;
                                 boolean decayOn = decayOnArray != null && decayOnArray.getBoolean(i3);
                                 float decayMs = decayMsArray != null ? (float) decayMsArray.getDouble(i3) : 150f;
                                 float dlyL  = dlyLArray2 != null ? (float) dlyLArray2.getDouble(i3) : 0.5f;
@@ -6078,7 +6129,7 @@ public class MainActivity extends Activity {
                                     this.padVolume[i3]     = vol;
                                     this.padPitch[i3]      = pitch;
                                     this.padDelayOn[i3]    = dlyOn;
-                                    this.padDelayTime[i3]  = dlyT;
+                                    this.padDelayTime[i3]  = clampDelayTimeMs(dlyT);
                                     this.padDecayOn[i3]    = decayOn;
                                     this.padDecayMs[i3]    = decayMs;
                                     this.padDelayLevel[i3] = dlyL;
@@ -6091,7 +6142,9 @@ public class MainActivity extends Activity {
                                     this.padVolumeB[i3]     = bankBVolume != null ? (float) bankBVolume.getDouble(i3) : vol;
                                     this.padPitchB[i3]      = bankBPitch != null ? (float) bankBPitch.getDouble(i3) : pitch;
                                     this.padDelayOnB[i3]    = bankBDelayOn != null ? bankBDelayOn.getBoolean(i3) : dlyOn;
-                                    this.padDelayTimeB[i3]  = bankBDelayTime != null ? (float) bankBDelayTime.getDouble(i3) : dlyT;
+                                    this.padDelayTimeB[i3]  = bankBDelayTime != null
+                                            ? clampDelayTimeMs((float) bankBDelayTime.getDouble(i3))
+                                            : dlyT;
                                     this.padDelayLevelB[i3] = bankBDelayLevel != null ? (float) bankBDelayLevel.getDouble(i3) : dlyL;
                                     this.padDecayOnB[i3]    = bankBDecayOn != null ? bankBDecayOn.getBoolean(i3) : decayOn;
                                     this.padDecayMsB[i3]    = bankBDecayMs != null ? (float) bankBDecayMs.getDouble(i3) : decayMs;
@@ -6750,9 +6803,17 @@ public class MainActivity extends Activity {
                         private int step = 0;
                         @Override public void run() {
                             step++;
-                            int amount = btnModeKit == null
-                                    || activeParameterMode == PARAMETER_KIT
-                                    || activeParameterMode == PARAMETER_INSTRUMENT ? 1 : 2;
+                            int amount;
+                            if (getSelectedPadDecayEnabled()) {
+                                amount = 2;
+                            } else if (getSelectedPadDelayEnabled()) {
+                                amount = step < 5 ? 10 : step < 15 ? 20 : 50;
+                            } else {
+                                amount = btnModeKit == null
+                                        || activeParameterMode == PARAMETER_KIT
+                                        || activeParameterMode == PARAMETER_INSTRUMENT
+                                        || activeParameterMode == PARAMETER_PITCH ? 1 : 2;
+                            }
                             stepPlusMinus(direction, amount);
                             long delay = step < 5 ? 250L : step < 15 ? 120L : 70L;
                             if (activeParameterMode == PARAMETER_INSTRUMENT) {

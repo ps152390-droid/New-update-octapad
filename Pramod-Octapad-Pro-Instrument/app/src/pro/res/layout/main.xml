@@ -230,7 +230,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:max="150"
+                            android:max="24"
                             android:progressBackgroundTint="#ff55595c"
                             android:progressTint="#ff168bff"
                             android:thumbTint="#ff73c8ff" />
@@ -239,7 +239,7 @@
                         android:id="@+id/txtPitchValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0%"
+                        android:text="C4"
                         android:textColor="#ff73c8ff"
                         android:textSize="8sp"
                         android:textStyle="bold" />

@@ -433,14 +433,14 @@
                             android:layout_width="0dp"
                             android:minWidth="120dp"
                             android:layout_weight="1"
-                            android:max="150" />
+                            android:max="24" />
 
                         <TextView
                             android:id="@+id/txtPitchValue"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginLeft="6dp"
-                            android:text="0%"
+                            android:text="C4"
                             android:textColor="#ff1fd0ff"
                             android:textSize="9sp"
                             android:textStyle="bold" />
