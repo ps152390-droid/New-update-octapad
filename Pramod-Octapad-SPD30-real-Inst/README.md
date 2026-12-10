@@ -36,9 +36,10 @@ unchanged; pad edits are persisted separately in per-kit preferences.
 Register `com.pramod.octapadspd30.real.inst` as an Android app in the existing
 `pramod-octapad-loop` Firebase project, add the debug signing SHA-1, and place
 that app's downloaded `google-services.json` in `app/`. The matching config
-and signing key are not stored in this copy. For GitHub Actions, add its config
-contents as `SPD30_GOOGLE_SERVICES_JSON` and the base64-encoded debug keystore
-as `ANDROID_DEBUG_KEYSTORE_B64`.
+is not stored in this copy. For GitHub Actions, add its config contents as
+`SPD30_GOOGLE_SERVICES_JSON`. The workflow uses Gradle's runner-generated
+debug signing key, so APKs from separate runs may require uninstalling the
+previous APK before installing an update.
 
 ## Build
 
