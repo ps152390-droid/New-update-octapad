@@ -19,9 +19,9 @@ priority for the shared `-`/`+` controls: delay changes echo spacing, while
 Decay changes the selected pad's release from 0 to 2000 ms. Releasing a touch,
 keyboard key, or MIDI note fades that pad through the audio engine. Pitch edits
 are sent to active voices immediately and retained for the next hit.
-**EXIT** returns to kit changes. **INST** opens a series picker with all 621
+**EXIT** returns to kit changes. **INST** opens a series picker with all 704
 bundled SPD-20 WAVs, grouped by series, plus the existing built-in series and
-folder import. The first SPD-20 database load extracts about 48 MB into app
+folder import. The first SPD-20 database load extracts about 100 MiB into app
 storage. The LCD shows the active mode, pad, and value beside the kit name.
 Edits remain scoped to the current pad and selected bank; A+B applies to that
 pad in both banks. Kit-folder exports include separate A/B instruments and

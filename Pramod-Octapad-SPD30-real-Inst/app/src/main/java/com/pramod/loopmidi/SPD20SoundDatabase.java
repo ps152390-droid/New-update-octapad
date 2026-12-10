@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream;
 
 final class SPD20SoundDatabase {
     private static final String ASSET_NAME = "spd20-instrument-series.zip";
-    private static final String DATABASE_VERSION = "2";
+    private static final String DATABASE_VERSION = "3";
     private static final long MAX_EXTRACTED_BYTES = 100L * 1024L * 1024L;
 
     private SPD20SoundDatabase() {}
