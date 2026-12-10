@@ -81,6 +81,21 @@ jobs:
               sys.exit(1)
           PY
 
+      - name: Generate temporary debug signing key
+        working-directory: ${{ matrix.project_path }}
+        run: |
+          mkdir -p app/keystore
+          keytool -genkeypair -noprompt \
+            -storetype PKCS12 \
+            -keystore app/keystore/debug.keystore \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Build Pro flavor APK
         working-directory: ${{ matrix.project_path }}
         run: gradle --no-daemon :app:assembleProDebug
