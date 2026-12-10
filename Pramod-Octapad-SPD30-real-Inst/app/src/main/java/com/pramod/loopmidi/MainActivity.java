@@ -75,6 +75,9 @@ public class MainActivity extends Activity {
     private static final int PARAMETER_PITCH = 1;
     private static final int PARAMETER_VOLUME = 2;
     private static final int PARAMETER_KIT = 3;
+    private static final int PARAMETER_EFFECT_NONE = 0;
+    private static final int PARAMETER_EFFECT_DELAY = 1;
+    private static final int PARAMETER_EFFECT_DECAY = 2;
     private static final String SPD20_ALL_SERIES = "All";
     private static final String PREF_NAME = "OctapadSettings";
     private static final int REQ_IMPORT_INSTRUMENT_SERIES = 5010;
@@ -285,6 +288,10 @@ public class MainActivity extends Activity {
     private int selectedPad = 0;
     private volatile int activePadFocus = 0;
     private int activeParameterMode = PARAMETER_KIT;
+    private boolean parameterSelectionActive = true;
+    private int selectedEffectParameter = PARAMETER_EFFECT_NONE;
+    private View selectedControlView;
+    private android.animation.ValueAnimator selectedControlBlink;
     private String activeParameterModePreferenceKey = "active_pad_parameter_mode";
     private String selectedInstrumentSeries = SPD20_ALL_SERIES;
     private final ArrayList<InstrumentSound> customInstrumentSounds = new ArrayList<>();
@@ -2572,6 +2579,7 @@ public class MainActivity extends Activity {
         // ── Drums APK: Sign Out FX/ADV me ────────────────────────────────────
         if (BuildConfig.FLAVOR.equals("drums")) {
             // 3. FX/ADV panel ke andar Sign Out button dikhao + wire karo
+            if (btnSignOut != null) btnSignOut.setVisibility(View.GONE);
             Button btnDrumsSignOut = findViewById(R.id.btnDrumsSignOut);
             if (btnDrumsSignOut != null) {
                 btnDrumsSignOut.setVisibility(View.VISIBLE);
@@ -2648,25 +2656,37 @@ public class MainActivity extends Activity {
         if (btnModeInst != null) btnModeInst.setOnClickListener(v -> activateInstrumentMode());
         if (btnModePitch != null) btnModePitch.setOnClickListener(v -> setActiveParameterMode(PARAMETER_PITCH));
         if (btnModeVolume != null) btnModeVolume.setOnClickListener(v -> setActiveParameterMode(PARAMETER_VOLUME));
-        if (btnModeExit != null) btnModeExit.setOnClickListener(v -> setActiveParameterMode(PARAMETER_KIT));
+        if (btnModeExit != null) btnModeExit.setOnClickListener(v -> exitParameterSelection());
         if (btnReset != null) btnReset.setOnClickListener(v -> showResetOptions());
         if (btnDelayMode != null) {
             btnDelayMode.setContentDescription(
-                    "Delay on or off. Long press to choose the BPM division.");
-            btnDelayMode.setOnClickListener(v -> setSelectedPadDelayEnabled(!getSelectedPadDelayEnabled()));
-            btnDelayMode.setOnLongClickListener(v -> {
-                showDelayDivisionMenu();
-                return true;
-            });
+                    "Tempo-synced delay on or off. Plus and minus adjust tempo by one BPM.");
+            btnDelayMode.setOnClickListener(v -> toggleSelectedPadDelay());
         }
         if (btnDecayMode != null) {
-            btnDecayMode.setOnClickListener(v -> setSelectedPadDecayEnabled(!getSelectedPadDecayEnabled()));
+            btnDecayMode.setOnClickListener(v -> toggleSelectedPadDecay());
         }
         if (chkDelay != null) {
-            chkDelay.setOnClickListener(v -> setSelectedPadDelayEnabled(chkDelay.isChecked()));
+            chkDelay.setOnClickListener(v -> {
+                if (!parameterSelectionActive && !chkDelay.isChecked()
+                        && getSelectedPadDelayEnabled()) {
+                    chkDelay.setChecked(true);
+                    selectControlForUi(btnDelayMode);
+                    return;
+                }
+                setSelectedPadDelayEnabled(chkDelay.isChecked());
+            });
         }
         if (chkDecay != null) {
-            chkDecay.setOnClickListener(v -> setSelectedPadDecayEnabled(chkDecay.isChecked()));
+            chkDecay.setOnClickListener(v -> {
+                if (!parameterSelectionActive && !chkDecay.isChecked()
+                        && getSelectedPadDecayEnabled()) {
+                    chkDecay.setChecked(true);
+                    selectControlForUi(btnDecayMode);
+                    return;
+                }
+                setSelectedPadDecayEnabled(chkDecay.isChecked());
+            });
         }
         if (btnModeKit == null && this.btnParameterMode != null) {
             this.btnParameterMode.setOnClickListener(v -> showParameterModeDialog());
@@ -3027,36 +3047,14 @@ public class MainActivity extends Activity {
         return Math.max(12f, Math.min(240f, speed * 120f));
     }
 
-    private int getDelayDivision() {
-        int division = prefs.getInt("pad_delay_bpm_division", 4);
-        return division == 8 || division == 16 ? division : 4;
-    }
-
     private float getSyncedDelayTimeMs() {
-        return 60000f / getCurrentTempoBpm() * (4f / getDelayDivision());
+        return 60000f / getCurrentTempoBpm();
     }
 
     private float getPadDelayTimeMs(int pad, boolean bankB) {
         boolean enabled = bankB ? padDelayOnB[pad] : padDelayOn[pad];
         return enabled ? getSyncedDelayTimeMs()
                 : bankB ? padDelayTimeB[pad] : padDelayTime[pad];
-    }
-
-    private void showDelayDivisionMenu() {
-        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, btnDelayMode);
-        int selected = getDelayDivision();
-        for (int division : new int[]{4, 8, 16}) {
-            String label = "1/" + division + (division == selected ? " *" : "");
-            menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
-                prefs.edit().putInt("pad_delay_bpm_division", division).apply();
-                syncAllPadDelaysToAudioEngine();
-                updatePadEffectToggleButtons();
-                updateAllSeekBarPercentageValues();
-                updateKitTelemetry();
-                return true;
-            });
-        }
-        menu.show();
     }
 
     private void adjustTempoByBpm(int amount) {
@@ -3228,19 +3226,29 @@ public class MainActivity extends Activity {
     private void syncAllPadDelaysToAudioEngine() {
         if (audioEngine == null) return;
         for (int pad = 0; pad < PAD_COUNT; pad++) {
-            audioEngine.updatePadDelay(pad, padDelayOn[pad],
-                    getPadDelayTimeMs(pad, false), padDelayLevel[pad]);
-            audioEngine.updatePadDelay(pad + 8, padDelayOnB[pad],
-                    getPadDelayTimeMs(pad, true), padDelayLevelB[pad]);
+            if (padDelayOn[pad]) {
+                audioEngine.updatePadDelay(pad, true,
+                        getPadDelayTimeMs(pad, false), padDelayLevel[pad]);
+            }
+            if (padDelayOnB[pad]) {
+                audioEngine.updatePadDelay(pad + 8, true,
+                        getPadDelayTimeMs(pad, true), padDelayLevelB[pad]);
+            }
         }
     }
 
     private void adjustActiveParameter(int amount) {
-        if (getSelectedPadDecayEnabled()) {
+        if (!parameterSelectionActive) {
+            changeKitBy(amount);
+            return;
+        }
+        if (selectedEffectParameter == PARAMETER_EFFECT_DECAY
+                && getSelectedPadDecayEnabled()) {
             adjustDecayTime(amount);
             return;
         }
-        if (getSelectedPadDelayEnabled()) {
+        if (selectedEffectParameter == PARAMETER_EFFECT_DELAY
+                && getSelectedPadDelayEnabled()) {
             adjustTempoByBpm(amount);
             return;
         }
@@ -3300,9 +3308,13 @@ public class MainActivity extends Activity {
 
     private void stepPlusMinus(int direction, int amount) {
         int delta = direction * amount;
-        if (getSelectedPadDecayEnabled()) {
+        if (!parameterSelectionActive) {
+            changeKitBy(delta);
+        } else if (selectedEffectParameter == PARAMETER_EFFECT_DECAY
+                && getSelectedPadDecayEnabled()) {
             adjustDecayTime(delta);
-        } else if (getSelectedPadDelayEnabled()) {
+        } else if (selectedEffectParameter == PARAMETER_EFFECT_DELAY
+                && getSelectedPadDelayEnabled()) {
             adjustTempoByBpm(delta);
         } else if (btnModeKit == null) {
             changeKitBy(delta);
@@ -3336,8 +3348,72 @@ public class MainActivity extends Activity {
     private void setActiveParameterMode(int mode) {
         if (mode < PARAMETER_INSTRUMENT || mode > PARAMETER_KIT) return;
         activeParameterMode = mode;
+        parameterSelectionActive = true;
+        selectedEffectParameter = PARAMETER_EFFECT_NONE;
         prefs.edit().putInt(activeParameterModePreferenceKey, mode).apply();
         updateParameterModeButton();
+        View selection = mode == PARAMETER_KIT ? btnModeKit
+                : mode == PARAMETER_INSTRUMENT
+                ? (btnModeInst != null ? btnModeInst : btnInstrumentDatabase)
+                : mode == PARAMETER_VOLUME
+                ? (seekVolume != null ? seekVolume : btnModeVolume)
+                : (seekPitch != null ? seekPitch : btnModePitch);
+        selectControlForUi(selection);
+    }
+
+    private void exitParameterSelection() {
+        activeParameterMode = PARAMETER_KIT;
+        parameterSelectionActive = false;
+        selectedEffectParameter = PARAMETER_EFFECT_NONE;
+        prefs.edit().putInt(activeParameterModePreferenceKey, PARAMETER_KIT).apply();
+        stopControlBlink();
+        updateParameterModeButton();
+    }
+
+    private void selectControlForUi(View view) {
+        parameterSelectionActive = true;
+        int selectedMode = view == seekPitch ? PARAMETER_PITCH
+                : view == seekVolume ? PARAMETER_VOLUME : activeParameterMode;
+        if (selectedMode != activeParameterMode) {
+            activeParameterMode = selectedMode;
+            prefs.edit().putInt(activeParameterModePreferenceKey, selectedMode).apply();
+            updateParameterModeButton();
+        }
+        selectedEffectParameter = view == btnDelayMode && getSelectedPadDelayEnabled()
+                ? PARAMETER_EFFECT_DELAY
+                : view == btnDecayMode && getSelectedPadDecayEnabled()
+                ? PARAMETER_EFFECT_DECAY : PARAMETER_EFFECT_NONE;
+        if (view == seekRelease && getSelectedPadDecayEnabled()) {
+            selectedEffectParameter = PARAMETER_EFFECT_DECAY;
+        } else if ((view == seekDelayTime || view == seekDelayLevel)
+                && getSelectedPadDelayEnabled()) {
+            selectedEffectParameter = PARAMETER_EFFECT_DELAY;
+        }
+        if (view == null) return;
+        if (selectedControlView == view && selectedControlBlink != null
+                && selectedControlBlink.isRunning()) return;
+        stopControlBlink();
+        selectedControlView = view;
+        android.animation.ValueAnimator animator =
+                android.animation.ValueAnimator.ofFloat(0.55f, 1f);
+        selectedControlBlink = animator;
+        animator.setDuration(500);
+        animator.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        animator.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        animator.addUpdateListener(animation ->
+                view.setAlpha((Float) animation.getAnimatedValue()));
+        animator.start();
+    }
+
+    private void stopControlBlink() {
+        if (selectedControlBlink != null) {
+            selectedControlBlink.cancel();
+            selectedControlBlink = null;
+        }
+        if (selectedControlView != null) {
+            selectedControlView.setAlpha(1f);
+            selectedControlView = null;
+        }
     }
 
     private boolean getSelectedPadDelayEnabled() {
@@ -3358,7 +3434,7 @@ public class MainActivity extends Activity {
         boolean delayEnabled = getSelectedPadDelayEnabled();
         boolean decayEnabled = getSelectedPadDecayEnabled();
         if (btnDelayMode != null) {
-            btnDelayMode.setText(delayEnabled ? "DLY 1/" + getDelayDivision() : "DLY");
+            btnDelayMode.setText("DLY");
             setToggleStyle(btnDelayMode, delayEnabled
                     ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
         }
@@ -3376,6 +3452,7 @@ public class MainActivity extends Activity {
         if (pad < 0 || pad >= PAD_COUNT) return;
         if (bankMode != BANK_B) padDelayOn[pad] = enabled;
         if (bankMode != BANK_A) padDelayOnB[pad] = enabled;
+        selectControlForUi(btnDelayMode);
         syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
         updatePadEffectToggleButtons();
@@ -3384,11 +3461,28 @@ public class MainActivity extends Activity {
         updateKitTelemetry();
     }
 
+    private void toggleSelectedPadDelay() {
+        if (!parameterSelectionActive && getSelectedPadDelayEnabled()) {
+            selectControlForUi(btnDelayMode);
+            return;
+        }
+        setSelectedPadDelayEnabled(!getSelectedPadDelayEnabled());
+    }
+
+    private void toggleSelectedPadDecay() {
+        if (!parameterSelectionActive && getSelectedPadDecayEnabled()) {
+            selectControlForUi(btnDecayMode);
+            return;
+        }
+        setSelectedPadDecayEnabled(!getSelectedPadDecayEnabled());
+    }
+
     private void setSelectedPadDecayEnabled(boolean enabled) {
         int pad = selectedPad;
         if (pad < 0 || pad >= PAD_COUNT) return;
         if (bankMode != BANK_B) padDecayOn[pad] = enabled;
         if (bankMode != BANK_A) padDecayOnB[pad] = enabled;
+        selectControlForUi(btnDecayMode);
         persistPadControlValues(pad);
         updatePadEffectToggleButtons();
         updateKitTelemetry();
@@ -3661,10 +3755,10 @@ public class MainActivity extends Activity {
             mode = "Delay";
             value = bankMode == LAYER_AB
                     ? Math.round(getPadDelayTimeMs(pad, false)) + " / "
-                            + Math.round(getPadDelayTimeMs(pad, true)) + " ms (1/"
-                            + getDelayDivision() + ", " + Math.round(getCurrentTempoBpm()) + " BPM)"
-                    : Math.round(getPadDelayTimeMs(pad, bankB)) + " ms (1/"
-                            + getDelayDivision() + ", " + Math.round(getCurrentTempoBpm()) + " BPM)";
+                            + Math.round(getPadDelayTimeMs(pad, true)) + " ms ("
+                            + Math.round(getCurrentTempoBpm()) + " BPM)"
+                    : Math.round(getPadDelayTimeMs(pad, bankB)) + " ms ("
+                            + Math.round(getCurrentTempoBpm()) + " BPM)";
         } else if (activeParameterMode == PARAMETER_KIT) {
             mode = "Kit Change";
             value = "Kit " + (bankB ? kitIndexB : kitIndex);
@@ -3893,6 +3987,7 @@ public class MainActivity extends Activity {
                 // Only persist on user drag — programmatic setProgress during pad
                 // switch should NOT trigger a synchronous disk write (commit()).
                 if (fromUser) {
+                    MainActivity.this.selectControlForUi(seekBar);
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
                 }
@@ -3912,6 +4007,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updatePitchValue(seekBar, MainActivity.this.txtPitchValue);
                 if (fromUser) {
+                    MainActivity.this.selectControlForUi(seekBar);
                     float pitch = MainActivity.this.pitchRatioForProgress(progress);
                     if (MainActivity.this.bankMode == BANK_B) {
                         MainActivity.this.padPitchB[MainActivity.this.selectedPad] = pitch;
@@ -3991,6 +4087,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateTimeValue(seekBar, MainActivity.this.txtDelayTimeValue);
                 if (fromUser) {
+                    MainActivity.this.selectControlForUi(seekBar);
                     // ── Bank-aware delay time ──────────────────────────────
                     // LAYER_AB → both banks update together.
                     if (MainActivity.this.bankMode == BANK_B) {
@@ -4020,6 +4117,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateSeekBarPercentageValue(seekBar, MainActivity.this.txtDelayLevelValue);
                 if (fromUser) {
+                    MainActivity.this.selectControlForUi(seekBar);
                     // ── Bank-aware delay level ─────────────────────────────
                     // LAYER_AB → both banks update together.
                     if (MainActivity.this.bankMode == BANK_B) {
@@ -4147,6 +4245,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateTimeValue(seekBar, MainActivity.this.txtReleaseValue);
                 if (fromUser) {
+                    MainActivity.this.selectControlForUi(seekBar);
                     if (MainActivity.this.bankMode == BANK_B) {
                         MainActivity.this.padDecayMsB[MainActivity.this.selectedPad] = progress;
                     } else {
@@ -7152,6 +7251,7 @@ public class MainActivity extends Activity {
 
     @Override // android.app.Activity
     protected void onDestroy() {
+        stopControlBlink();
         if (MainActivity.globalInstance == this) MainActivity.globalInstance = null;
         this.kitLoadGeneration++;
         this.kitLoadExecutor.shutdown();
