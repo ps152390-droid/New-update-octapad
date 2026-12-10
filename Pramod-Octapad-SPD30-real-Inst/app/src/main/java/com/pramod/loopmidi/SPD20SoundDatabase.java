@@ -20,21 +20,23 @@ import java.util.zip.ZipInputStream;
 
 final class SPD20SoundDatabase {
     private static final String ASSET_NAME = "spd20-instrument-series.zip";
-    private static final String ARCHIVE_ROOT = "Pramod  SPD 20/";
-    private static final String DATABASE_VERSION = "1";
+    private static final String DATABASE_VERSION = "2";
     private static final long MAX_EXTRACTED_BYTES = 100L * 1024L * 1024L;
 
     private SPD20SoundDatabase() {}
 
     static Map<String, List<File>> load(Context context) throws IOException {
         File root = new File(context.getFilesDir(), "spd20-instrument-database");
+        File stagingRoot = new File(context.getFilesDir(), "spd20-instrument-database-staging");
+        File backupRoot = new File(context.getFilesDir(), "spd20-instrument-database-previous");
         File marker = new File(root, ".complete");
         if (marker.isFile() && DATABASE_VERSION.equals(readMarker(marker))) {
             Map<String, List<File>> cached = scan(root);
             if (!cached.isEmpty()) return cached;
         }
 
-        if (!root.isDirectory() && !root.mkdirs()) {
+        deleteRecursively(stagingRoot);
+        if (!stagingRoot.mkdirs()) {
             throw new IOException("Could not create SPD-20 instrument database directory");
         }
 
@@ -45,24 +47,24 @@ final class SPD20SoundDatabase {
             ZipEntry entry;
             byte[] buffer = new byte[16384];
             while ((entry = zip.getNextEntry()) != null) {
-                if (entry.isDirectory() || !entry.getName().startsWith(ARCHIVE_ROOT)) {
+                if (entry.isDirectory()) {
                     zip.closeEntry();
                     continue;
                 }
-                String relative = entry.getName().substring(ARCHIVE_ROOT.length());
-                String[] parts = relative.split("/");
-                if (parts.length != 2 || !parts[1].toLowerCase(Locale.US).endsWith(".wav")
-                        || !isSafePathPart(parts[0]) || !isSafePathPart(parts[1])) {
+                String[] parts = entry.getName().split("/");
+                if (parts.length != 3 || !parts[2].toLowerCase(Locale.US).endsWith(".wav")
+                        || !isSafePathPart(parts[1]) || !isSafePathPart(parts[2])) {
                     zip.closeEntry();
                     continue;
                 }
 
-                File seriesDirectory = new File(root, parts[0]);
+                File seriesDirectory = new File(stagingRoot, parts[1]);
                 if (!seriesDirectory.isDirectory() && !seriesDirectory.mkdirs()) {
-                    throw new IOException("Could not create SPD-20 series directory " + parts[0]);
+                    throw new IOException("Could not create SPD-20 series directory " + parts[1]);
                 }
-                File output = new File(seriesDirectory, parts[1]);
-                if (!output.getCanonicalPath().startsWith(root.getCanonicalPath() + File.separator)) {
+                File output = new File(seriesDirectory, parts[2]);
+                if (!output.getCanonicalPath().startsWith(
+                        stagingRoot.getCanonicalPath() + File.separator)) {
                     throw new IOException("Invalid SPD-20 archive path");
                 }
                 try (BufferedOutputStream stream =
@@ -82,10 +84,33 @@ final class SPD20SoundDatabase {
         }
         if (wavCount == 0) throw new IOException("No SPD-20 WAV files were found in the database");
 
-        try (FileOutputStream stream = new FileOutputStream(marker)) {
+        try (FileOutputStream stream = new FileOutputStream(new File(stagingRoot, ".complete"))) {
             stream.write(DATABASE_VERSION.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
+
+        deleteRecursively(backupRoot);
+        boolean hadPreviousDatabase = root.exists();
+        if (hadPreviousDatabase && !root.renameTo(backupRoot)) {
+            throw new IOException("Could not preserve the previous SPD-20 instrument database");
+        }
+        if (!stagingRoot.renameTo(root)) {
+            if (hadPreviousDatabase && !backupRoot.renameTo(root)) {
+                throw new IOException("Could not install or restore the SPD-20 instrument database");
+            }
+            throw new IOException("Could not install the new SPD-20 instrument database");
+        }
+        deleteRecursively(backupRoot);
         return scan(root);
+    }
+
+    private static void deleteRecursively(File file) throws IOException {
+        if (!file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children == null) throw new IOException("Could not inspect " + file.getName());
+            for (File child : children) deleteRecursively(child);
+        }
+        if (!file.delete()) throw new IOException("Could not remove " + file.getName());
     }
 
     private static String readMarker(File marker) throws IOException {
@@ -102,7 +127,8 @@ final class SPD20SoundDatabase {
     }
 
     private static boolean isSafePathPart(String part) {
-        return part.matches("[A-Za-z0-9 _().-]+") && !".".equals(part) && !"..".equals(part);
+        return part.matches("[A-Za-z0-9 _().,!'-]+")
+                && !".".equals(part) && !"..".equals(part);
     }
 
     private static Map<String, List<File>> scan(File root) throws IOException {
