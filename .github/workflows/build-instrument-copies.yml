@@ -95,13 +95,19 @@ jobs:
           fi
           mkdir -p app/keystore
           printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > app/keystore/debug.keystore
-          if ! FINGERPRINT="$(keytool -list -v \
+          if KEYSTORE_INFO="$(keytool -list -v \
             -keystore app/keystore/debug.keystore \
             -storetype PKCS12 \
             -storepass "$ANDROID_DEBUG_KEYSTORE_PASSWORD" \
-            -alias "$ANDROID_DEBUG_KEY_ALIAS" |
-            awk -F': ' '/SHA1:/{print $2; found=1} END{if(!found) exit 1}')"; then
+            -alias "$ANDROID_DEBUG_KEY_ALIAS" 2>&1)"; then
+            FINGERPRINT="$(printf '%s\n' "$KEYSTORE_INFO" |
+              awk -F': ' '/SHA1:/{print $2; found=1} END{if(!found) exit 1}')" || {
+                echo "::error::Could not extract the keystore SHA-1 fingerprint."
+                exit 1
+              }
+          else
             echo "::error::Could not read the configured debug keystore. Verify its Base64 value, password, and alias secrets."
+            printf '%s\n' "$KEYSTORE_INFO" | tail -n 3
             exit 1
           fi
           echo "Debug signing SHA-1: $FINGERPRINT"
