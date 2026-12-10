@@ -156,6 +156,8 @@ struct Voice {
     float   delayLevel = 0.f;
     int     delayOffset= 0;
     int     delayFreshFrames = 0; // Prevent a reused voice from echoing the previous pad.
+    bool    delayTailActive = false;
+    int     delayTailRemaining = 0;
     // 3-band tone EQ (low-shelf/mid-peak/high-shelf) — shapes the dry hit AND,
     // since the delay buffer stores the post-EQ output, the echoes too.
     // Separate filter state per channel so L and R retain their stereo image.
@@ -598,44 +600,64 @@ public:
                     float fpos = (float)v.position + v.pitchAcc;
                     int   ipos = (int)fpos;
                     float frac = fpos - ipos;
-
-                    if ((size_t)ipos >= numFrmPb) {
-                        v.active.store(false, std::memory_order_relaxed);
-                        break;
-                    }
-
-                    // Read interleaved stereo (or mono) sample pair at frame ipos
-                    float s0L = pb.pcm[(size_t)ipos * ch];
-                    float s0R = (ch > 1) ? pb.pcm[(size_t)ipos * ch + 1] : s0L;
-                    float s1L = ((size_t)(ipos + 1) < numFrmPb) ? pb.pcm[(size_t)(ipos + 1) * ch]     : 0.f;
-                    float s1R = (ch > 1 && (size_t)(ipos + 1) < numFrmPb)
-                                    ? pb.pcm[(size_t)(ipos + 1) * ch + 1] : s1L;
-                    float sampL = s0L + frac * (s1L - s0L);
-                    float sampR = s0R + frac * (s1R - s0R);
-
-                    // Envelope
-                    if (!v.releasing) {
-                        v.envGain = std::min(1.f, v.envGain + v.attackRate);
-                    } else {
-                        v.envGain -= v.releaseRate;
-                        if (v.envGain <= 0.f) {
+                    bool hasSource = (size_t)ipos < numFrmPb;
+                    if (!hasSource && !v.delayTailActive) {
+                        if (v.delayOn && v.delayOffset > 0) {
+                            v.delayTailActive = true;
+                            v.delayTailRemaining = v.delayOffset;
+                        } else {
                             v.active.store(false, std::memory_order_relaxed);
                             break;
                         }
                     }
-                    float ev = vol * v.envGain;
-                    sampL *= ev;
-                    sampR *= ev;
 
-                    // 3-band tone EQ — separate biquad state per channel so L/R
-                    // retain their independent filter history (preserves stereo image).
-                    if (v.eqOn) {
-                        sampL = biquadProcess(v.eqLowC,  v.eqLowSL,  sampL);
-                        sampL = biquadProcess(v.eqMidC,  v.eqMidSL,  sampL);
-                        sampL = biquadProcess(v.eqHighC, v.eqHighSL, sampL);
-                        sampR = biquadProcess(v.eqLowC,  v.eqLowSR,  sampR);
-                        sampR = biquadProcess(v.eqMidC,  v.eqMidSR,  sampR);
-                        sampR = biquadProcess(v.eqHighC, v.eqHighSR, sampR);
+                    float sampL = 0.f;
+                    float sampR = 0.f;
+                    if (hasSource) {
+                        // Read interleaved stereo (or mono) sample pair at frame ipos
+                        float s0L = pb.pcm[(size_t)ipos * ch];
+                        float s0R = (ch > 1) ? pb.pcm[(size_t)ipos * ch + 1] : s0L;
+                        float s1L = ((size_t)(ipos + 1) < numFrmPb)
+                                ? pb.pcm[(size_t)(ipos + 1) * ch] : 0.f;
+                        float s1R = (ch > 1 && (size_t)(ipos + 1) < numFrmPb)
+                                ? pb.pcm[(size_t)(ipos + 1) * ch + 1] : s1L;
+                        sampL = s0L + frac * (s1L - s0L);
+                        sampR = s0R + frac * (s1R - s0R);
+
+                        // Envelope
+                        if (!v.releasing) {
+                            v.envGain = std::min(1.f, v.envGain + v.attackRate);
+                        } else {
+                            v.envGain -= v.releaseRate;
+                            if (v.envGain <= 0.f) {
+                                if (v.delayOn && v.delayOffset > 0) {
+                                    v.position = numFrmPb;
+                                    v.delayTailActive = true;
+                                    v.delayTailRemaining = v.delayOffset;
+                                    hasSource = false;
+                                    sampL = sampR = 0.f;
+                                } else {
+                                    v.active.store(false, std::memory_order_relaxed);
+                                    break;
+                                }
+                            }
+                        }
+                        if (hasSource) {
+                            float ev = vol * v.envGain;
+                            sampL *= ev;
+                            sampR *= ev;
+
+                            // 3-band tone EQ — separate biquad state per channel so L/R
+                            // retain their independent filter history (preserves stereo image).
+                            if (v.eqOn) {
+                                sampL = biquadProcess(v.eqLowC,  v.eqLowSL,  sampL);
+                                sampL = biquadProcess(v.eqMidC,  v.eqMidSL,  sampL);
+                                sampL = biquadProcess(v.eqHighC, v.eqHighSL, sampL);
+                                sampR = biquadProcess(v.eqLowC,  v.eqLowSR,  sampR);
+                                sampR = biquadProcess(v.eqMidC,  v.eqMidSR,  sampR);
+                                sampR = biquadProcess(v.eqHighC, v.eqHighSR, sampR);
+                            }
+                        }
                     }
 
                     // Delay: write mono mix (L+R)/2 to delay line so the delay
@@ -663,12 +685,14 @@ public:
                     }
 
                     if (v.delayFreshFrames < DELAY_BUF_SIZE) v.delayFreshFrames++;
-                    // Advance position (in frames) by combined speed×pitch rate
-                    v.pitchAcc += rate - 1.f;
-                    int extra = (int)v.pitchAcc;
-                    v.pitchAcc -= extra;
-                    v.position += 1 + extra;
-                    if (v.position >= numFrmPb) {
+                    if (hasSource) {
+                        // Advance position (in frames) by combined speed×pitch rate
+                        v.pitchAcc += rate - 1.f;
+                        int extra = (int)v.pitchAcc;
+                        v.pitchAcc -= extra;
+                        v.position += 1 + extra;
+                    } else if (v.delayTailActive && --v.delayTailRemaining <= 0) {
+                        v.delayTailActive = false;
                         v.active.store(false, std::memory_order_relaxed);
                         break;
                     }
@@ -827,6 +851,8 @@ public:
             v.delayOffset = c.delayOn ? (int)(c.delayMs * (sampleRate / 1000.0f)) : 0;
             if (v.delayOffset >= DELAY_BUF_SIZE) v.delayOffset = DELAY_BUF_SIZE - 1;
             v.delayFreshFrames = 0;
+            v.delayTailActive = false;
+            v.delayTailRemaining = 0;
 
             // 3-band EQ: low-shelf @150Hz, mid-peak @1kHz (Q=0.9), high-shelf @6kHz.
             // Coefficients only need recomputing once per note-on (not per-sample).
@@ -932,6 +958,12 @@ public:
                 dv.delayOffset = c.delayOn
                         ? (int)(c.delayMs * (sampleRate / 1000.f)) : 0;
                 if (dv.delayOffset >= DELAY_BUF_SIZE) dv.delayOffset = DELAY_BUF_SIZE - 1;
+                if (!c.delayOn || dv.delayOffset <= 0) {
+                    dv.delayTailActive = false;
+                    dv.delayTailRemaining = 0;
+                } else if (dv.delayTailActive) {
+                    dv.delayTailRemaining = dv.delayOffset;
+                }
             }
             break;
         }
