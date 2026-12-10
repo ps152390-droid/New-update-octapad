@@ -2813,7 +2813,7 @@ public class MainActivity extends Activity {
         if (btnReset != null) btnReset.setOnClickListener(v -> showResetOptions());
         if (btnDelayMode != null) {
             btnDelayMode.setContentDescription(
-                    "Tempo-synced delay on or off. Plus and minus adjust tempo by one BPM.");
+                    "Delay on or off. Plus and minus adjust delay from 0 to 500 milliseconds.");
             btnDelayMode.setOnClickListener(v -> toggleSelectedPadDelay());
         }
         if (btnDecayMode != null) {
@@ -3012,56 +3012,12 @@ public class MainActivity extends Activity {
 
     private void updateTimeValue(SeekBar seekBar, TextView valueView) {
         if (seekBar != null && valueView != null) {
-            if (seekBar == seekDelayTime && getSelectedPadDelayEnabled()) {
-                valueView.setText(Math.round(getSyncedDelayTimeMs()) + " ms");
-            } else {
-                valueView.setText(seekBar.getProgress() + " ms");
-            }
+            valueView.setText(seekBar.getProgress() + " ms");
         }
-    }
-
-    private float getCurrentTempoBpm() {
-        LoopsActivity loops = LoopsActivity.globalInstance;
-        if (loops != null) return loops.getTempoBpm();
-        if (prefs.getBoolean("tempo_sync_enabled", false)) {
-            return Math.max(12f, Math.min(240f,
-                    prefs.getFloat("tempo_sync_global_speed", 1f) * 120f));
-        }
-        int loopKit = prefs.getInt("current_loop_index", 1);
-        float speed = prefs.getFloat("loop_presync_speed_ch_" + loopKit,
-                prefs.getFloat("loop_speed_ch_" + loopKit, 1f));
-        return Math.max(12f, Math.min(240f, speed * 120f));
-    }
-
-    private float getSyncedDelayTimeMs() {
-        return 60000f / getCurrentTempoBpm();
     }
 
     private float getPadDelayTimeMs(int pad, boolean bankB) {
-        boolean enabled = bankB ? padDelayOnB[pad] : padDelayOn[pad];
-        return enabled ? getSyncedDelayTimeMs()
-                : bankB ? padDelayTimeB[pad] : padDelayTime[pad];
-    }
-
-    private void adjustTempoByBpm(int amount) {
-        LoopsActivity loops = LoopsActivity.globalInstance;
-        if (loops != null) {
-            loops.adjustTempoByBpm(amount);
-        } else {
-            float bpm = Math.max(12f, Math.min(240f, getCurrentTempoBpm() + amount));
-            float speed = bpm / 120f;
-            SharedPreferences.Editor editor = prefs.edit()
-                    .putFloat("tempo_sync_global_speed", speed);
-            if (!prefs.getBoolean("tempo_sync_enabled", false)) {
-                int loopKit = prefs.getInt("current_loop_index", 1);
-                editor.putFloat("loop_speed_ch_" + loopKit, speed)
-                        .putFloat("loop_presync_speed_ch_" + loopKit, speed);
-            }
-            editor.apply();
-        }
-        syncAllPadDelaysToAudioEngine();
-        updateAllSeekBarPercentageValues();
-        updateKitTelemetry();
+        return bankB ? padDelayTimeB[pad] : padDelayTime[pad];
     }
 
     private float clampDelayTimeMs(float delayMs) {
@@ -3203,20 +3159,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void syncAllPadDelaysToAudioEngine() {
-        if (audioEngine == null) return;
-        for (int pad = 0; pad < PAD_COUNT; pad++) {
-            if (padDelayOn[pad]) {
-                audioEngine.updatePadDelay(pad, true,
-                        getPadDelayTimeMs(pad, false), padDelayLevel[pad]);
-            }
-            if (padDelayOnB[pad]) {
-                audioEngine.updatePadDelay(pad + 8, true,
-                        getPadDelayTimeMs(pad, true), padDelayLevelB[pad]);
-            }
-        }
-    }
-
     private void adjustActiveParameter(int amount) {
         if (!parameterSelectionActive) {
             changeKitBy(amount);
@@ -3229,7 +3171,7 @@ public class MainActivity extends Activity {
         }
         if (selectedEffectParameter == PARAMETER_EFFECT_DELAY
                 && getSelectedPadDelayEnabled()) {
-            adjustTempoByBpm(amount);
+            adjustDelayTime(amount);
             return;
         }
         if (activeParameterMode == PARAMETER_KIT) {
@@ -3295,7 +3237,7 @@ public class MainActivity extends Activity {
             adjustDecayTime(delta);
         } else if (selectedEffectParameter == PARAMETER_EFFECT_DELAY
                 && getSelectedPadDelayEnabled()) {
-            adjustTempoByBpm(delta);
+            adjustDelayTime(delta);
         } else if (btnModeKit == null) {
             changeKitBy(delta);
         } else if (activeParameterMode == PARAMETER_KIT) {
@@ -3735,10 +3677,8 @@ public class MainActivity extends Activity {
             mode = "Delay";
             value = bankMode == LAYER_AB
                     ? Math.round(getPadDelayTimeMs(pad, false)) + " / "
-                            + Math.round(getPadDelayTimeMs(pad, true)) + " ms ("
-                            + Math.round(getCurrentTempoBpm()) + " BPM)"
-                    : Math.round(getPadDelayTimeMs(pad, bankB)) + " ms ("
-                            + Math.round(getCurrentTempoBpm()) + " BPM)";
+                            + Math.round(getPadDelayTimeMs(pad, true)) + " ms"
+                    : Math.round(getPadDelayTimeMs(pad, bankB)) + " ms";
         } else if (activeParameterMode == PARAMETER_KIT) {
             mode = "Kit Change";
             value = "Kit " + (bankB ? kitIndexB : kitIndex);
