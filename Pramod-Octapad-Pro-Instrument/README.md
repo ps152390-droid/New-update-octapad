@@ -33,8 +33,10 @@ unchanged; pad edits are persisted separately in per-kit preferences.
 
 Register `com.pramod.octapadpro.real.inst` as an Android app in Firebase.
 Provide its matching `google-services.json` contents as the GitHub Actions
-secret `PRO_GOOGLE_SERVICES_JSON`. The workflow uses Gradle's runner-generated
-debug signing key, so APKs from separate runs may require uninstalling the
-previous APK before installing an update. The build workflow runs the
-`proDebug` flavor and uploads the APK as
+secret `PRO_GOOGLE_SERVICES_JSON`. Configure `ANDROID_DEBUG_KEYSTORE_B64` with
+the Base64-encoded PKCS12 signing keystore. Optional
+`ANDROID_DEBUG_KEYSTORE_PASSWORD`, `ANDROID_DEBUG_KEY_ALIAS`, and
+`ANDROID_DEBUG_KEY_PASSWORD` secrets default to `android`, `androiddebugkey`,
+and `android`. The workflow prints the keystore's SHA-1 fingerprint before
+building. The build workflow runs the `proDebug` flavor and uploads the APK as
 `pramod-octapad-pro-instrument-apk`.

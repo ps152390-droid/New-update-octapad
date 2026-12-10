@@ -81,20 +81,30 @@ jobs:
               sys.exit(1)
           PY
 
-      - name: Generate temporary debug signing key
+      - name: Configure persistent debug signing key
         working-directory: ${{ matrix.project_path }}
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD || 'android' }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ secrets.ANDROID_DEBUG_KEY_ALIAS || 'androiddebugkey' }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD || 'android' }}
         run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Add the base64-encoded persistent keystore as the Actions secret ANDROID_DEBUG_KEYSTORE_B64."
+            exit 1
+          fi
           mkdir -p app/keystore
-          keytool -genkeypair -noprompt \
-            -storetype PKCS12 \
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > app/keystore/debug.keystore
+          if ! FINGERPRINT="$(keytool -list -v \
             -keystore app/keystore/debug.keystore \
-            -storepass android \
-            -keypass android \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+            -storetype PKCS12 \
+            -storepass "$ANDROID_DEBUG_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_DEBUG_KEY_ALIAS" |
+            awk -F': ' '/SHA1:/{print $2; found=1} END{if(!found) exit 1}')"; then
+            echo "::error::Could not read the configured debug keystore. Verify its Base64 value, password, and alias secrets."
+            exit 1
+          fi
+          echo "Debug signing SHA-1: $FINGERPRINT"
 
       - name: Build Pro flavor APK
         working-directory: ${{ matrix.project_path }}
