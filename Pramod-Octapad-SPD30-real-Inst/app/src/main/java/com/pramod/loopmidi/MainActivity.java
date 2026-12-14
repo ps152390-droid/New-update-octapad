@@ -99,11 +99,17 @@ public class MainActivity extends Activity {
         final String name;
         final int rawResourceId;
         final Uri uri;
+        final String seriesName;
 
         InstrumentSound(String name, int rawResourceId, Uri uri) {
+            this(name, rawResourceId, uri, null);
+        }
+
+        InstrumentSound(String name, int rawResourceId, Uri uri, String seriesName) {
             this.name = name;
             this.rawResourceId = rawResourceId;
             this.uri = uri;
+            this.seriesName = seriesName;
         }
     }
 
@@ -3546,7 +3552,8 @@ public class MainActivity extends Activity {
                             : loaded.entrySet()) {
                         ArrayList<InstrumentSound> sounds = new ArrayList<>();
                         for (java.io.File file : entry.getValue()) {
-                            sounds.add(new InstrumentSound(file.getName(), 0, Uri.fromFile(file)));
+                            sounds.add(new InstrumentSound(
+                                    file.getName(), 0, Uri.fromFile(file), entry.getKey()));
                         }
                         spd20InstrumentSeries.put(entry.getKey(), sounds);
                     }
@@ -3686,9 +3693,61 @@ public class MainActivity extends Activity {
     private void updateKitTelemetry() {
         if (txtKitTelemetry == null) return;
         int pad = Math.max(0, Math.min(PAD_COUNT - 1, activePadFocus));
+        boolean bankB = bankMode == BANK_B;
+        if (activeParameterMode == PARAMETER_INSTRUMENT
+                && !getSelectedPadDecayEnabled() && !getSelectedPadDelayEnabled()) {
+            int rawId = bankB ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
+            Uri uri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
+            ArrayList<InstrumentSound> sounds = getInstrumentSounds(selectedInstrumentSeries);
+            InstrumentSound selectedSound = null;
+            int selectedIndex = -1;
+            for (int i = 0; i < sounds.size(); i++) {
+                InstrumentSound sound = sounds.get(i);
+                if ((sound.rawResourceId != 0 && sound.rawResourceId == rawId)
+                        || (sound.uri != null && sound.uri.equals(uri))) {
+                    selectedSound = sound;
+                    selectedIndex = i;
+                    break;
+                }
+            }
+
+            String seriesName = selectedSound != null && selectedSound.seriesName != null
+                    ? selectedSound.seriesName : selectedInstrumentSeries;
+            ArrayList<InstrumentSound> seriesSounds = selectedSound != null
+                    && selectedSound.seriesName != null
+                    ? spd20InstrumentSeries.get(selectedSound.seriesName) : sounds;
+            if (seriesSounds == null) seriesSounds = sounds;
+            int seriesIndex = selectedIndex;
+            if (selectedSound != null && seriesSounds != sounds) {
+                int indexInSeries = seriesSounds.indexOf(selectedSound);
+                if (indexInSeries >= 0) seriesIndex = indexInSeries;
+            }
+            String seriesInitial = seriesName == null || seriesName.isEmpty()
+                    ? "?" : seriesName.substring(0, 1).toUpperCase(java.util.Locale.US);
+            if (txtKitName != null) txtKitName.setText(seriesInitial);
+            txtKitTelemetry.setSingleLine(true);
+            txtKitTelemetry.setMaxLines(1);
+            txtKitTelemetry.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
+            txtKitTelemetry.setMarqueeRepeatLimit(-1);
+            txtKitTelemetry.setSelected(true);
+            txtKitTelemetry.setTextSize(14);
+            String instrumentInfo = selectedSound == null
+                    ? "Choose sound · 0/" + sounds.size()
+                    : selectedSound.name + " · " + (seriesIndex + 1) + "/"
+                            + seriesSounds.size();
+            txtKitTelemetry.setText(instrumentInfo);
+            updatePadEffectToggleButtons();
+            return;
+        }
+        if (txtKitName != null) txtKitName.setText(bankB ? currentKitNameB : currentKitName);
+        txtKitTelemetry.setSingleLine(false);
+        txtKitTelemetry.setMaxLines(3);
+        txtKitTelemetry.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        txtKitTelemetry.setMarqueeRepeatLimit(0);
+        txtKitTelemetry.setSelected(false);
+        txtKitTelemetry.setTextSize(11);
         String mode;
         String value;
-        boolean bankB = bankMode == BANK_B;
         if (getSelectedPadDecayEnabled()) {
             mode = "Decay";
             value = bankMode == LAYER_AB
