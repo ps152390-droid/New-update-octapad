@@ -9,6 +9,12 @@
     <item name="btnModeExit" type="id" />
     <item name="btnDelayMode" type="id" />
     <item name="btnDecayMode" type="id" />
+    <item name="btnDelayTimeMinus" type="id" />
+    <item name="btnDelayTimePlus" type="id" />
+    <item name="btnMasterPitchMinus" type="id" />
+    <item name="btnMasterPitchPlus" type="id" />
+    <item name="btnPadPitchMinus" type="id" />
+    <item name="btnPadPitchPlus" type="id" />
     <item name="chkDecay" type="id" />
     <item name="txtKitTelemetry" type="id" />
 </resources>

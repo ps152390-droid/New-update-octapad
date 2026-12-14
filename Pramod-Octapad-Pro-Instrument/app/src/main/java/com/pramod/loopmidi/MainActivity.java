@@ -33,6 +33,8 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -278,6 +280,8 @@ public class MainActivity extends Activity {
     private boolean[] padDelayOn = new boolean[8];
     private boolean[] padDelayDryOn = new boolean[]{true,true,true,true,true,true,true,true};
     private boolean[] padDelayFxOn = new boolean[]{true,true,true,true,true,true,true,true};
+    private final boolean[] delaySyncPadSelected = new boolean[8];
+    private boolean delaySyncEnabled;
     private float[] padDelayTime = new float[8];
     private float[] padDelayLevel = new float[8];
     private boolean[] padDecayOn = new boolean[8];
@@ -1852,6 +1856,8 @@ public class MainActivity extends Activity {
             float delta = action.endsWith("_minus") ? -10f : 10f;
             if (updateBankA) padDelayTime[pad] = clampDelayTimeMs(padDelayTime[pad] + delta);
             if (updateBankB) padDelayTimeB[pad] = clampDelayTimeMs(padDelayTimeB[pad] + delta);
+            propagateDelayTimeFromMaster(pad,
+                    bankMode == BANK_B ? padDelayTimeB[pad] : padDelayTime[pad]);
         } else {
             return;
         }
@@ -1897,6 +1903,8 @@ public class MainActivity extends Activity {
             float delayDelta = action.endsWith("_minus") ? -10f : 10f;
             if (updateBankA) padDelayTime[pad] = clampDelayTimeMs(padDelayTime[pad] + delayDelta);
             if (updateBankB) padDelayTimeB[pad] = clampDelayTimeMs(padDelayTimeB[pad] + delayDelta);
+            propagateDelayTimeFromMaster(pad,
+                    bankMode == BANK_B ? padDelayTimeB[pad] : padDelayTime[pad]);
         } else if ("delay_toggle".equals(action)) {
             boolean enabled = !getPadDelayEnabled(pad);
             if (updateBankA) padDelayOn[pad] = enabled;
@@ -2576,6 +2584,7 @@ public class MainActivity extends Activity {
         setupMidi();
         getWindow().getDecorView().setSoundEffectsEnabled(false);
         this.prefs = getSharedPreferences(PREF_NAME, 0);
+        loadDelaySyncState();
         migrateLegacyDecayBaseline();
         boolean proModeControls = BuildConfig.FLAVOR.equals("pro");
         this.activeParameterModePreferenceKey = proModeControls
@@ -2927,6 +2936,18 @@ public class MainActivity extends Activity {
         // ── Hold-repeat touch listeners (Roland SPD style) ────────────────────
         setupKitHoldButton(this.btnPrevKit, -1);
         setupKitHoldButton(this.btnNextKit, +1);
+        setupAcceleratingButton(findViewById(R.id.btnDelayTimeMinus),
+                () -> onDelayTimeMinus(null));
+        setupAcceleratingButton(findViewById(R.id.btnDelayTimePlus),
+                () -> onDelayTimePlus(null));
+        setupAcceleratingButton(findViewById(R.id.btnMasterPitchMinus),
+                () -> onMasterPitchMinus(null));
+        setupAcceleratingButton(findViewById(R.id.btnMasterPitchPlus),
+                () -> onMasterPitchPlus(null));
+        setupAcceleratingButton(findViewById(R.id.btnPadPitchMinus),
+                () -> onPadPitchMinus(null));
+        setupAcceleratingButton(findViewById(R.id.btnPadPitchPlus),
+                () -> onPadPitchPlus(null));
         // ── Kit Jump: tap kit name → number keyboard → jump instantly ─────────
         this.txtKitName.setOnClickListener(v -> {
             if (activeParameterMode == PARAMETER_INSTRUMENT) {
@@ -3151,7 +3172,44 @@ public class MainActivity extends Activity {
         }
         seekDelayTime.setProgress(progress);
         syncPadDelayToAudioEngine(pad);
+        propagateDelayTimeFromMaster(pad, progress);
         updateKitTelemetry();
+        saveKitToMemory(kitIndex);
+    }
+
+    private void propagateDelayTimeFromMaster(int masterPad, float delayTimeMs) {
+        if (!delaySyncEnabled || masterPad < 0 || masterPad >= PAD_COUNT) return;
+        float clampedTime = clampDelayTimeMs(delayTimeMs);
+        for (int pad = 0; pad < PAD_COUNT; pad++) {
+            if (pad == masterPad || !delaySyncPadSelected[pad]) continue;
+            if (bankMode != BANK_B) padDelayTime[pad] = clampedTime;
+            if (bankMode != BANK_A) padDelayTimeB[pad] = clampedTime;
+            syncPadDelayToAudioEngine(pad);
+            persistPadControlValues(pad);
+        }
+    }
+
+    private void loadDelaySyncState() {
+        delaySyncEnabled = prefs.getBoolean("delay_sync_enabled", false);
+        for (int pad = 0; pad < PAD_COUNT; pad++) {
+            delaySyncPadSelected[pad] =
+                    prefs.getBoolean("delay_sync_pad_" + pad, false);
+        }
+    }
+
+    private void saveDelaySyncState() {
+        SharedPreferences.Editor editor = prefs.edit()
+                .putBoolean("delay_sync_enabled", delaySyncEnabled);
+        for (int pad = 0; pad < PAD_COUNT; pad++) {
+            editor.putBoolean("delay_sync_pad_" + pad, delaySyncPadSelected[pad]);
+        }
+        editor.apply();
+    }
+
+    private void syncSelectedDelayPadsToMaster() {
+        float masterTime = bankMode == BANK_B
+                ? padDelayTimeB[selectedPad] : padDelayTime[selectedPad];
+        propagateDelayTimeFromMaster(selectedPad, masterTime);
         saveKitToMemory(kitIndex);
     }
 
@@ -3416,15 +3474,95 @@ public class MainActivity extends Activity {
     }
 
     private void showDelayMixDialog() {
-        boolean[] checked = {
-                getSelectedPadDelayDryEnabled(),
-                getSelectedPadDelayFxEnabled()
-        };
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = (int) (16 * getResources().getDisplayMetrics().density);
+        content.setPadding(padding, padding / 2, padding, 0);
+
+        CheckBox dryControl = new CheckBox(this);
+        dryControl.setText("Dry");
+        dryControl.setChecked(getSelectedPadDelayDryEnabled());
+        dryControl.setOnCheckedChangeListener((button, checked) ->
+                setSelectedPadDelayMix(true, checked));
+        content.addView(dryControl);
+
+        CheckBox fxControl = new CheckBox(this);
+        fxControl.setText("MFX");
+        fxControl.setChecked(getSelectedPadDelayFxEnabled());
+        fxControl.setOnCheckedChangeListener((button, checked) ->
+                setSelectedPadDelayMix(false, checked));
+        content.addView(fxControl);
+
+        CheckBox syncControl = new CheckBox(this);
+        syncControl.setText("Sync delay time to selected pads");
+        syncControl.setChecked(delaySyncEnabled);
+        content.addView(syncControl);
+
+        CheckBox selectAll = new CheckBox(this);
+        selectAll.setText("Select All Pads");
+        content.addView(selectAll);
+
+        CheckBox[] padChecks = new CheckBox[PAD_COUNT];
+        boolean[] updatingPadChecks = {false};
+        for (int row = 0; row < 2; row++) {
+            LinearLayout padRow = new LinearLayout(this);
+            padRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int column = 0; column < 4; column++) {
+                int pad = row * 4 + column;
+                CheckBox padCheck = new CheckBox(this);
+                padCheck.setText("P" + (pad + 1));
+                padCheck.setContentDescription("Pad " + (pad + 1));
+                padCheck.setButtonTintList(android.content.res.ColorStateList.valueOf(
+                        0xffe6e6e6));
+                padCheck.setChecked(delaySyncPadSelected[pad]);
+                padCheck.setOnCheckedChangeListener((button, checked) -> {
+                    if (updatingPadChecks[0]) return;
+                    delaySyncPadSelected[pad] = checked;
+                    saveDelaySyncState();
+                    if (checked && delaySyncEnabled) {
+                        syncSelectedDelayPadsToMaster();
+                    }
+                    boolean allChecked = true;
+                    for (boolean selected : delaySyncPadSelected) {
+                        allChecked &= selected;
+                    }
+                    updatingPadChecks[0] = true;
+                    selectAll.setChecked(allChecked);
+                    updatingPadChecks[0] = false;
+                });
+                padChecks[pad] = padCheck;
+                padRow.addView(padCheck, new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            }
+            content.addView(padRow);
+        }
+        boolean allSelected = true;
+        for (boolean selected : delaySyncPadSelected) allSelected &= selected;
+        selectAll.setChecked(allSelected);
+        selectAll.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingPadChecks[0]) return;
+            updatingPadChecks[0] = true;
+            for (int pad = 0; pad < PAD_COUNT; pad++) {
+                delaySyncPadSelected[pad] = checked;
+                padChecks[pad].setChecked(checked);
+            }
+            updatingPadChecks[0] = false;
+            saveDelaySyncState();
+            if (checked && delaySyncEnabled) {
+                syncSelectedDelayPadsToMaster();
+            }
+        });
+        syncControl.setOnCheckedChangeListener((button, checked) -> {
+            delaySyncEnabled = checked;
+            saveDelaySyncState();
+            if (checked) syncSelectedDelayPadsToMaster();
+        });
+
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(content);
         new AlertDialog.Builder(this)
-                .setTitle("Delay Dry / FX")
-                .setMultiChoiceItems(new String[]{"Dry", "FX"}, checked,
-                        (dialog, which, isChecked) ->
-                                setSelectedPadDelayMix(which == 0, isChecked))
+                .setTitle("Delay Mix & Sync")
+                .setView(scrollView)
                 .setPositiveButton("Done", null)
                 .show();
     }
@@ -4248,6 +4386,8 @@ public class MainActivity extends Activity {
                         }
                     }
                     MainActivity.this.syncPadDelayToAudioEngine(MainActivity.this.selectedPad);
+                    MainActivity.this.propagateDelayTimeFromMaster(
+                            MainActivity.this.selectedPad, progress);
                     MainActivity mainActivity = MainActivity.this;
                     mainActivity.saveKitToMemory(mainActivity.kitIndex);
                 }
@@ -7275,53 +7415,54 @@ public class MainActivity extends Activity {
         }
     }
 
-    /**
-     * Attaches a hold-to-repeat touch listener to a kit nav button.
-     * A short press steps once; holding repeats with a gradually shorter interval.
-     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void setupAcceleratingButton(Button button, Runnable step) {
+        if (button == null) return;
+        button.setOnTouchListener(new View.OnTouchListener() {
+            private final Handler handler = new Handler();
+            private Runnable repeat;
+            private int repeatCount;
+
+            private void stopRepeating() {
+                if (repeat != null) handler.removeCallbacks(repeat);
+                repeat = null;
+                repeatCount = 0;
+            }
+
+            @Override
+            public boolean onTouch(View view, MotionEvent event) {
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        stopRepeating();
+                        view.setPressed(true);
+                        step.run();
+                        repeat = new Runnable() {
+                            @Override
+                            public void run() {
+                                repeatCount++;
+                                step.run();
+                                long interval = repeatCount < 5 ? 90L
+                                        : repeatCount < 15 ? 55L : 35L;
+                                handler.postDelayed(this, interval);
+                            }
+                        };
+                        handler.postDelayed(repeat, 70L);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        view.setPressed(false);
+                        stopRepeating();
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void setupKitHoldButton(Button btn, final int direction) {
-        btn.setOnTouchListener((v, event) -> {
-            switch (event.getAction()) {
-                case MotionEvent.ACTION_DOWN:
-                    v.setPressed(true);
-                    stepPlusMinus(direction);
-                    kitRepeatRunnable = new Runnable() {
-                        private int step = 0;
-                        @Override public void run() {
-                            step++;
-                            int amount;
-                            if (getSelectedPadDecayEnabled()) {
-                                amount = 2;
-                            } else                             if (getSelectedPadDelayEnabled()) {
-                                amount = 1;
-                            } else {
-                                amount = btnModeKit == null
-                                        || activeParameterMode == PARAMETER_KIT
-                                        || activeParameterMode == PARAMETER_INSTRUMENT
-                                        || activeParameterMode == PARAMETER_PITCH ? 1 : 2;
-                            }
-                            stepPlusMinus(direction, amount);
-                            long delay = step < 5 ? 250L : step < 15 ? 120L : 70L;
-                            if (activeParameterMode == PARAMETER_INSTRUMENT) {
-                                delay = Math.max(delay, 220L);
-                            }
-                            kitRepeatHandler.postDelayed(this, delay);
-                        }
-                    };
-                    kitRepeatHandler.postDelayed(kitRepeatRunnable, 450);
-                    return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    v.setPressed(false);
-                    if (kitRepeatRunnable != null) {
-                        kitRepeatHandler.removeCallbacks(kitRepeatRunnable);
-                    }
-                    kitRepeatRunnable = null;
-                    return true;
-            }
-            return false;
-        });
+        setupAcceleratingButton(btn, () -> stepPlusMinus(direction));
     }
 
     /** Tap kit name → number keyboard → jump directly to any kit 1-400. */
