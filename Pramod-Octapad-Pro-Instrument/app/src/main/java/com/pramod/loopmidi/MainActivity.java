@@ -3550,7 +3550,8 @@ public class MainActivity extends Activity {
     private void showInstrumentSeriesMenu() {
         if (btnModeInst == null) return;
         android.widget.PopupMenu menu = new android.widget.PopupMenu(this, btnModeInst);
-        menu.getMenu().add("All SPD-20 series").setOnMenuItemClickListener(item -> {
+        menu.getMenu().add("Roland SPD-20 Wav Ton All Series (704 sounds)")
+                .setOnMenuItemClickListener(item -> {
             selectInstrumentSeries(SPD20_ALL_SERIES);
             return true;
         });
