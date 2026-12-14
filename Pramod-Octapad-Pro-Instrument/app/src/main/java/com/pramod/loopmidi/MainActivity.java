@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private static final int MAX_KITS = 400;
     private static final int MIDI_CC_KIT_MAX = 100;
     private static final int MAX_DELAY_TIME_MS = 500;
+    private static final int MAX_STEREO_EXPORT_SECONDS = 120;
     private static final int PAD_COUNT = 8;
     private static final int PITCH_MIN_SEMITONES = -24;
     private static final int PITCH_MAX_SEMITONES = 24;
@@ -84,6 +85,7 @@ public class MainActivity extends Activity {
     private static final int REQ_LOAD_FOLDER = 2002;
     private static final int REQ_PICK_SINGLE_WAV = 5001;
     private static final int REQ_SAVE_TRIMMED_WAV = 5002;
+    private static final int REQ_EXPORT_STEREO_SOUNDS = 5003;
     private static final int REQ_SAVE_FOLDER = 2001;
     private static final String TAG = "MainActivity";
     private static final String[] BUILT_IN_INSTRUMENT_SERIES = {
@@ -110,6 +112,30 @@ public class MainActivity extends Activity {
             this.uri = uri;
             this.seriesName = seriesName;
         }
+    }
+
+    private static final class ExportSoundSettings {
+        int rawResourceId;
+        Uri uri;
+        float volume;
+        float pitch;
+        boolean delayOn;
+        float delayTimeMs;
+        float delayLevel;
+        boolean delayDryOn;
+        boolean delayFxOn;
+        float eqLow;
+        float eqMid;
+        float eqHigh;
+        int chokeGroup;
+        float releaseMs;
+        float pan;
+        int sourceFrames;
+    }
+
+    private static final class ExportPadSettings {
+        ExportSoundSettings bankA;
+        ExportSoundSettings bankB;
     }
 
     private View advControlBar;
@@ -148,6 +174,10 @@ public class MainActivity extends Activity {
     private Button btnPrevKit;
     private Button btnRenameKit;
     private Button btnSaveKit;
+    private Button btnExportSounds;
+    private volatile boolean exportInProgress;
+    private volatile boolean cancelStereoExport;
+    private android.app.ProgressDialog stereoExportProgress;
     private CheckBox chkDelay;
     private CheckBox chkDecay;
     private View fxControlBar;
@@ -1572,6 +1602,7 @@ public class MainActivity extends Activity {
      * @param velocityScale 0.3–1.0 when velocity-sensitive, always 1.0 when OFF.
      */
     private void playPadSoundImmediate(int index, float velocityScale) {
+        if (exportInProgress) return;
         try {
             activePadFocus = index;
             runOnUiThread(this::updateKitTelemetry);
@@ -2615,6 +2646,7 @@ public class MainActivity extends Activity {
         this.btnEditMode = (Button) findViewById(R.id.btnEditMode);
         this.btnThemeToggle = (Button) findViewById(R.id.btnThemeToggle);
         this.btnSaveKit = (Button) findViewById(R.id.btnSaveKit);
+        this.btnExportSounds = (Button) findViewById(R.id.btnExportSounds);
         this.btnLoadKit = (Button) findViewById(R.id.btnLoadKit);
         this.btnRenameKit = (Button) findViewById(R.id.btnRenameKit);
         this.btnPrevKit = (Button) findViewById(R.id.btnPrevKit);
@@ -2972,6 +3004,9 @@ public class MainActivity extends Activity {
                 MainActivity.this.showSaveKitNameDialog();
             }
         });
+        if (this.btnExportSounds != null) {
+            this.btnExportSounds.setOnClickListener(v -> startStereoKitExportPicker());
+        }
         Button button2 = this.btnEq;
         if (button2 != null) {
             button2.setOnClickListener(new View.OnClickListener() { // from class: com.pramod.loopmidi.MainActivity.11
@@ -4644,6 +4679,7 @@ public class MainActivity extends Activity {
     }
 
     public void playPadSound(int index) {
+        if (exportInProgress) return;
         activePadFocus = index;
         runOnUiThread(this::updateKitTelemetry);
         AudioEngine.SampleData sampleData = this.samples[index];
@@ -5987,6 +6023,318 @@ public class MainActivity extends Activity {
         output.write((value >>> 8) & 0xff);
     }
 
+    private void startStereoKitExportPicker() {
+        if (exportInProgress) return;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_EXPORT_STEREO_SOUNDS);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "No folder picker is available for sound export.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private ExportPadSettings[] snapshotStereoExportSettings() {
+        ExportPadSettings[] exportSettings = new ExportPadSettings[PAD_COUNT];
+        for (int pad = 0; pad < PAD_COUNT; pad++) {
+            ExportPadSettings settings = new ExportPadSettings();
+            settings.bankA = snapshotExportSoundSettings(pad, false);
+            settings.bankB = snapshotExportSoundSettings(pad, true);
+            exportSettings[pad] = settings;
+        }
+        return exportSettings;
+    }
+
+    private ExportSoundSettings snapshotExportSoundSettings(int pad, boolean bankB) {
+        ExportSoundSettings settings = new ExportSoundSettings();
+        settings.rawResourceId = bankB
+                ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
+        settings.uri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
+        settings.volume = (bankB ? padVolumeB[pad] * padGainB[pad]
+                : padVolume[pad] * padGain[pad]) * drumMasterVolume;
+        settings.pitch = (bankB ? padPitchB[pad] : padPitch[pad]) * drumMasterPitch;
+        settings.delayOn = bankB ? padDelayOnB[pad] : padDelayOn[pad];
+        settings.delayTimeMs = getPadDelayTimeMs(pad, bankB);
+        settings.delayLevel = bankB ? padDelayLevelB[pad] : padDelayLevel[pad];
+        settings.delayDryOn = bankB ? padDelayDryOnB[pad] : padDelayDryOn[pad];
+        settings.delayFxOn = bankB ? padDelayFxOnB[pad] : padDelayFxOn[pad];
+        settings.eqLow = bankB ? padEqLowB[pad] : padEqLow[pad];
+        settings.eqMid = bankB ? padEqMidB[pad] : padEqMid[pad];
+        settings.eqHigh = bankB ? padEqHighB[pad] : padEqHigh[pad];
+        settings.chokeGroup = bankB ? padChokeGroupB[pad] : padChokeGroup[pad];
+        settings.releaseMs = bankB
+                ? (padDecayOnB[pad] ? padDecayMsB[pad] : 0f)
+                : (padDecayOn[pad] ? padDecayMs[pad] : 0f);
+        settings.pan = bankB ? padPanB[pad] : padPan[pad];
+        return settings;
+    }
+
+    private void beginStereoKitExport(Uri destinationTree) {
+        if (exportInProgress) return;
+        AudioEngine engine = audioEngine;
+        if (engine == null) {
+            Toast.makeText(this, "Audio engine is not ready for sound export.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        ExportPadSettings[] exportSettings = snapshotStereoExportSettings();
+        String kitName = sanitizeFileName(currentKitName == null
+                ? "KIT_" + kitIndex : currentKitName.trim());
+        if (kitName.isEmpty()) kitName = "KIT_" + kitIndex;
+
+        exportInProgress = true;
+        cancelStereoExport = false;
+        stereoExportProgress = new android.app.ProgressDialog(this);
+        stereoExportProgress.setTitle("Exporting rendered kit sounds");
+        stereoExportProgress.setMessage("Preparing Bank A + Bank B...");
+        stereoExportProgress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL);
+        stereoExportProgress.setMax(PAD_COUNT);
+        stereoExportProgress.setProgress(0);
+        stereoExportProgress.setCancelable(false);
+        stereoExportProgress.show();
+
+        AudioEngine exportEngine = engine;
+        String exportKitName = kitName;
+        try {
+            kitLoadExecutor.execute(() ->
+                    renderStereoKitExport(exportEngine, destinationTree,
+                            exportKitName, exportSettings));
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            exportInProgress = false;
+            if (stereoExportProgress != null && stereoExportProgress.isShowing()) {
+                stereoExportProgress.dismiss();
+            }
+            stereoExportProgress = null;
+            Toast.makeText(this, "Could not start sound export.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void renderStereoKitExport(AudioEngine engine, Uri destinationTree,
+                                       String kitName, ExportPadSettings[] exportSettings) {
+        int exportedPads = 0;
+        String folderName = kitName + "_Stereo_Export_" + System.currentTimeMillis();
+        IOException failure = null;
+        engine.setExportOutputMuted(true);
+        try {
+            if (cancelStereoExport) throw new IOException("Export cancelled.");
+            engine.stopAll();
+            sleepForStereoExport(100);
+
+            DocumentFile parent = DocumentFile.fromTreeUri(this, destinationTree);
+            if (parent == null || !parent.isDirectory()) {
+                throw new IOException("The selected export location is not a folder.");
+            }
+            DocumentFile exportFolder = parent.createDirectory(folderName);
+            if (exportFolder == null) {
+                throw new IOException("Could not create the export folder.");
+            }
+
+            int sampleRate = engine.getSampleRate();
+            for (int pad = 0; pad < PAD_COUNT; pad++) {
+                if (cancelStereoExport) throw new IOException("Export cancelled.");
+                final int padNumber = pad + 1;
+                updateStereoExportProgress(padNumber);
+
+                ExportPadSettings padSettings = exportSettings[pad];
+                AudioEngine.SampleData sampleA = loadStereoExportSample(
+                        engine, padSettings.bankA, pad, padNumber, "A");
+                AudioEngine.SampleData sampleB = loadStereoExportSample(
+                        engine, padSettings.bankB, pad + 8, padNumber, "B");
+                int renderFrames = getStereoExportFrameCount(
+                        padSettings, sampleRate);
+
+                engine.stopAll();
+                sleepForStereoExport(50);
+                if (!engine.startStereoRecording(renderFrames)) {
+                    throw new IOException("Could not start stereo rendering for Pad "
+                            + padNumber + ".");
+                }
+                try {
+                    if (sampleA != null) {
+                        playStereoExportSample(engine, pad, sampleA, padSettings.bankA);
+                    }
+                    if (sampleB != null) {
+                        playStereoExportSample(engine, pad + 8, sampleB, padSettings.bankB);
+                    }
+                    long expectedMs = renderFrames * 1000L / sampleRate;
+                    long deadline = android.os.SystemClock.elapsedRealtime()
+                            + expectedMs + 5000L;
+                    while (engine.getStereoRecordedFrameCount() < renderFrames) {
+                        if (cancelStereoExport) throw new IOException("Export cancelled.");
+                        if (android.os.SystemClock.elapsedRealtime() > deadline) {
+                            throw new IOException("Audio rendering timed out on Pad "
+                                    + padNumber + ".");
+                        }
+                        sleepForStereoExport(20);
+                    }
+                } finally {
+                    engine.stopStereoRecording();
+                }
+                sleepForStereoExport(30);
+                short[] renderedPcm = engine.getStereoRecordedPcm(renderFrames);
+                engine.clearStereoRecording();
+                if (renderedPcm == null || renderedPcm.length != renderFrames * 2) {
+                    throw new IOException("Could not read the stereo render for Pad "
+                            + padNumber + ".");
+                }
+                String fileName = String.format(java.util.Locale.US,
+                        "PAD_%02d_STEREO.wav", padNumber);
+                DocumentFile outputFile = exportFolder.createFile("audio/wav", fileName);
+                if (outputFile == null) {
+                    throw new IOException("Could not create " + fileName + ".");
+                }
+                writeStereoWav(outputFile.getUri(), renderedPcm, sampleRate);
+                exportedPads++;
+            }
+        } catch (IOException error) {
+            failure = error;
+        } catch (SecurityException error) {
+            failure = new IOException("Storage access failed during sound export.", error);
+        } finally {
+            engine.stopStereoRecording();
+            engine.clearStereoRecording();
+            engine.stopAll();
+            engine.setExportOutputMuted(false);
+        }
+
+        final int completedPads = exportedPads;
+        final String completedFolderName = folderName;
+        final IOException exportFailure = failure;
+        runOnUiThread(() -> {
+            exportInProgress = false;
+            if (stereoExportProgress != null && stereoExportProgress.isShowing()) {
+                stereoExportProgress.dismiss();
+            }
+            stereoExportProgress = null;
+            if (exportFailure == null) {
+                Toast.makeText(this, "Exported 8 stereo WAV files to "
+                        + completedFolderName, Toast.LENGTH_LONG).show();
+            } else {
+                Log.e(TAG, "Stereo kit export failed after " + completedPads + " pads.",
+                        exportFailure);
+                String message = completedPads == 0
+                        ? "Sound export failed: " : "Export stopped after "
+                        + completedPads + "/8 pads: ";
+                Toast.makeText(this, message + exportFailure.getMessage(),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private AudioEngine.SampleData loadStereoExportSample(
+            AudioEngine engine, ExportSoundSettings settings, int voiceIndex,
+            int padNumber, String bankName) throws IOException {
+        if (settings.uri == null && settings.rawResourceId == 0) return null;
+        short[] pcm = settings.uri != null
+                ? engine.decodeUriToPcm(settings.uri)
+                : engine.decodeRawToPcm(settings.rawResourceId);
+        if (pcm == null || pcm.length < 2 || (pcm.length & 1) != 0) {
+            throw new IOException("Could not decode Pad " + padNumber
+                    + " Bank " + bankName + ".");
+        }
+        settings.sourceFrames = pcm.length / 2;
+        if (!engine.uploadPcm(voiceIndex, pcm)) {
+            throw new IOException("Could not load Pad " + padNumber
+                    + " Bank " + bankName + " into the renderer.");
+        }
+        AudioEngine.SampleData sample = new AudioEngine.SampleData();
+        sample.soundId = voiceIndex;
+        sample.uri = settings.uri;
+        sample.loaded = true;
+        return sample;
+    }
+
+    private void playStereoExportSample(AudioEngine engine, int voiceIndex,
+                                        AudioEngine.SampleData sample,
+                                        ExportSoundSettings settings) {
+        engine.playSample(voiceIndex, sample, settings.volume, 1f, settings.pitch, 0,
+                settings.delayOn, settings.delayTimeMs, settings.delayLevel,
+                settings.eqLow, settings.eqMid, settings.eqHigh,
+                settings.chokeGroup, 0f, settings.releaseMs, settings.pan,
+                settings.delayDryOn, settings.delayFxOn);
+    }
+
+    private int getStereoExportFrameCount(ExportPadSettings settings, int sampleRate)
+            throws IOException {
+        if (sampleRate <= 0) throw new IOException("Invalid audio sample rate.");
+        long renderFrames = Math.max(
+                getStereoExportVoiceFrameCount(settings.bankA, sampleRate),
+                getStereoExportVoiceFrameCount(settings.bankB, sampleRate));
+        if (renderFrames == 0) renderFrames = sampleRate;
+        renderFrames += Math.max(sampleRate / 5L, 1024L);
+        long maxFrames = (long) sampleRate * MAX_STEREO_EXPORT_SECONDS;
+        if (renderFrames > maxFrames) {
+            throw new IOException("A pad render exceeds the 120-second safety limit.");
+        }
+        return (int) renderFrames;
+    }
+
+    private long getStereoExportVoiceFrameCount(ExportSoundSettings settings, int sampleRate) {
+        if (settings.sourceFrames <= 0) return 0L;
+        float rate = Math.max(0.1f, Math.min(4f, settings.pitch));
+        long sourceFrames = (long) Math.ceil(settings.sourceFrames / (double) rate);
+        long delayTailFrames = settings.delayOn && settings.delayFxOn
+                ? Math.round(settings.delayTimeMs * sampleRate / 1000.0)
+                : 0L;
+        return sourceFrames + delayTailFrames;
+    }
+
+    private void writeStereoWav(Uri destination, short[] pcm, int sampleRate)
+            throws IOException {
+        long dataSize = (long) pcm.length * 2L;
+        if (dataSize > Integer.MAX_VALUE - 36L) {
+            throw new IOException("A rendered stereo WAV is too large to save.");
+        }
+        try (OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+            if (output == null) throw new IOException("Could not open the output WAV.");
+            writeAscii(output, "RIFF");
+            writeIntLittleEndian(output, (int) (36L + dataSize));
+            writeAscii(output, "WAVEfmt ");
+            writeIntLittleEndian(output, 16);
+            writeShortLittleEndian(output, 1);
+            writeShortLittleEndian(output, 2);
+            writeIntLittleEndian(output, sampleRate);
+            writeIntLittleEndian(output, sampleRate * 4);
+            writeShortLittleEndian(output, 4);
+            writeShortLittleEndian(output, 16);
+            writeAscii(output, "data");
+            writeIntLittleEndian(output, (int) dataSize);
+            byte[] buffer = new byte[16 * 1024];
+            int buffered = 0;
+            for (short sample : pcm) {
+                buffer[buffered++] = (byte) sample;
+                buffer[buffered++] = (byte) (sample >>> 8);
+                if (buffered == buffer.length) {
+                    output.write(buffer, 0, buffered);
+                    buffered = 0;
+                }
+            }
+            if (buffered > 0) output.write(buffer, 0, buffered);
+        }
+    }
+
+    private void updateStereoExportProgress(int completedPads) {
+        runOnUiThread(() -> {
+            if (stereoExportProgress == null || !stereoExportProgress.isShowing()) return;
+            stereoExportProgress.setProgress(completedPads - 1);
+            stereoExportProgress.setMessage("Rendering Pad " + completedPads + " of 8...");
+        });
+    }
+
+    private void sleepForStereoExport(long milliseconds) throws IOException {
+        try {
+            Thread.sleep(milliseconds);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Stereo sound export was interrupted.", error);
+        }
+    }
+
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -6129,6 +6477,22 @@ public class MainActivity extends Activity {
                     && pcm != null && sampleRate > 0) {
                 saveTrimmedWav(data.getData(), pcm, sampleRate);
             }
+            return;
+        }
+        if (requestCode == REQ_EXPORT_STEREO_SOUNDS) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            Uri treeUri = data.getData();
+            try {
+                int grantFlags = data.getFlags()
+                        & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(treeUri, grantFlags);
+            } catch (SecurityException | IllegalArgumentException error) {
+                Toast.makeText(this, "Storage permission was not granted.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            getWindow().getDecorView().post(() -> beginStereoKitExport(treeUri));
             return;
         }
         if (this.themeCustomizer != null
@@ -7540,6 +7904,12 @@ public class MainActivity extends Activity {
     @Override // android.app.Activity
     protected void onStop() {
         super.onStop();
+        if (exportInProgress) {
+            cancelStereoExport = true;
+            if (stereoExportProgress != null && stereoExportProgress.isShowing()) {
+                stereoExportProgress.dismiss();
+            }
+        }
         // Cancel hold-repeat BEFORE stopping the engine.
         // kitRepeatRunnable fires on the main thread; if it fires after
         // audioEngine.stop() below, changeKitBy() → loadKitFromMemory() could
@@ -7563,6 +7933,7 @@ public class MainActivity extends Activity {
 
     @Override // android.app.Activity
     protected void onDestroy() {
+        cancelStereoExport = true;
         stopControlBlink();
         if (MainActivity.globalInstance == this) MainActivity.globalInstance = null;
         this.kitLoadGeneration++;

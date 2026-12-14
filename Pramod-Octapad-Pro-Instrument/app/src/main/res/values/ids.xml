@@ -15,6 +15,7 @@
     <item name="btnMasterPitchPlus" type="id" />
     <item name="btnPadPitchMinus" type="id" />
     <item name="btnPadPitchPlus" type="id" />
+    <item name="btnExportSounds" type="id" />
     <item name="chkDecay" type="id" />
     <item name="txtKitTelemetry" type="id" />
 </resources>

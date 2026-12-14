@@ -103,6 +103,12 @@ public class AudioEngine {
     private native void nativeStopRecording();
     private native int  nativeGetRecordedFrameCount();
     private native int  nativeGetRecordedPcm(short[] out);
+    private native boolean nativeStartStereoRecording(int maxFrames);
+    private native void nativeStopStereoRecording();
+    private native int nativeGetStereoRecordedFrameCount();
+    private native int nativeGetStereoRecordedPcm(short[] out);
+    private native void nativeSetExportOutputMuted(boolean muted);
+    private native void nativeClearStereoRecording();
 
     // Whether each optional JNI symbol is actually present in the .so
     private boolean hasNativePlayLoop             = false;
@@ -188,6 +194,69 @@ public class AudioEngine {
 
     /** Returns the sample rate this engine is running at (device native SR). */
     public int getSampleRate() { return targetSampleRate; }
+
+    public boolean startStereoRecording(int maxFrames) {
+        if (!nativeAvailable || maxFrames <= 0) return false;
+        try {
+            return nativeStartStereoRecording(maxFrames);
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeStartStereoRecording unavailable", e);
+            return false;
+        }
+    }
+
+    public void stopStereoRecording() {
+        if (!nativeAvailable) return;
+        try {
+            nativeStopStereoRecording();
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeStopStereoRecording unavailable", e);
+        }
+    }
+
+    public int getStereoRecordedFrameCount() {
+        if (!nativeAvailable) return 0;
+        try {
+            return nativeGetStereoRecordedFrameCount();
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeGetStereoRecordedFrameCount unavailable", e);
+            return 0;
+        }
+    }
+
+    public short[] getStereoRecordedPcm(int maxFrames) {
+        if (!nativeAvailable || maxFrames <= 0 || maxFrames > Integer.MAX_VALUE / 2) {
+            return null;
+        }
+        short[] interleaved = new short[maxFrames * 2];
+        try {
+            int frames = nativeGetStereoRecordedPcm(interleaved);
+            if (frames <= 0 || frames > maxFrames) return null;
+            return frames == maxFrames ? interleaved
+                    : java.util.Arrays.copyOf(interleaved, frames * 2);
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeGetStereoRecordedPcm unavailable", e);
+            return null;
+        }
+    }
+
+    public void clearStereoRecording() {
+        if (!nativeAvailable) return;
+        try {
+            nativeClearStereoRecording();
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeClearStereoRecording unavailable", e);
+        }
+    }
+
+    public void setExportOutputMuted(boolean muted) {
+        if (!nativeAvailable) return;
+        try {
+            nativeSetExportOutputMuted(muted);
+        } catch (UnsatisfiedLinkError e) {
+            Log.e(TAG, "nativeSetExportOutputMuted unavailable", e);
+        }
+    }
 
     public void start() {}
 

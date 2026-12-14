@@ -541,6 +541,7 @@
 
                 <Button android:id="@+id/btnRenameKit" style="@style/SpdControlButton" android:text="RENAME" />
                 <Button android:id="@+id/btnSaveKit" style="@style/SpdControlButton" android:text="SAVE KIT" />
+                <Button android:id="@+id/btnExportSounds" style="@style/SpdControlButton" android:text="EXPORT WAV" />
             </LinearLayout>
 
             <LinearLayout

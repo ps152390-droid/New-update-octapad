@@ -13,6 +13,7 @@ extern "C" {
 #include <thread>
 #include <chrono>
 #include <condition_variable>
+#include <new>
 
 #define TAG  "LoopmidiOboe"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  TAG, __VA_ARGS__)
@@ -313,6 +314,13 @@ public:
     std::atomic<size_t>  recordWritePos{0};
     std::atomic<bool>    recordActive{false};
     size_t               recordCapacity = 0;
+    std::vector<float>   stereoRecordBuffer;
+    std::atomic<size_t>  stereoRecordWritePos{0};
+    std::atomic<bool>    stereoRecordActive{false};
+    std::atomic<int>     stereoRecordReaders{0};
+    std::atomic<unsigned long long> stereoRecordGeneration{0};
+    size_t               stereoRecordCapacity = 0;
+    std::atomic<bool>    exportMuteOutput{false};
 
     AudioEngineImpl() {
         memset(loopSonic, 0, sizeof(loopSonic));
@@ -758,6 +766,36 @@ public:
             }
             recordWritePos.store(pos + (size_t)n, std::memory_order_relaxed);
         }
+        unsigned long long stereoGeneration =
+                stereoRecordGeneration.load(std::memory_order_acquire);
+        if (stereoRecordActive.load(std::memory_order_acquire)) {
+            stereoRecordReaders.fetch_add(1, std::memory_order_acq_rel);
+            if (stereoRecordActive.load(std::memory_order_acquire)
+                    && stereoGeneration
+                    == stereoRecordGeneration.load(std::memory_order_acquire)) {
+                size_t pos = stereoRecordWritePos.load(std::memory_order_relaxed);
+                size_t cap = stereoRecordCapacity;
+                int n = numFrames;
+                if (pos + (size_t)n > cap) n = (int)(cap > pos ? cap - pos : 0);
+                float* dst = stereoRecordBuffer.data() + pos * 2;
+                if (nCh == 2) {
+                    std::copy(out, out + (size_t)n * 2, dst);
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        dst[2 * i] = out[i];
+                        dst[2 * i + 1] = out[i];
+                    }
+                }
+                stereoRecordWritePos.store(pos + (size_t)n, std::memory_order_release);
+                if (pos + (size_t)n >= cap) {
+                    stereoRecordActive.store(false, std::memory_order_release);
+                }
+            }
+            stereoRecordReaders.fetch_sub(1, std::memory_order_release);
+        }
+        if (exportMuteOutput.load(std::memory_order_relaxed)) {
+            std::fill(out, out + (size_t)numFrames * nCh, 0.f);
+        }
         // NOTE: The old "Mono → Stereo expansion" block has been removed.
         // Voices now write directly to out[2*i]/out[2*i+1] during mixing,
         // preserving each pad's true stereo image from the decoded source.
@@ -793,6 +831,56 @@ public:
             out[i] = (short)(s * 32767.f);
         }
         return count;
+    }
+
+    bool startStereoRecording(int maxFrames) {
+        if (maxFrames <= 0 || maxFrames > sampleRate * 120) return false;
+        if (stereoRecordActive.load(std::memory_order_acquire)) return false;
+        stereoRecordGeneration.fetch_add(1, std::memory_order_acq_rel);
+        while (stereoRecordReaders.load(std::memory_order_acquire) > 0) {
+            std::this_thread::yield();
+        }
+        size_t frameCapacity = (size_t)maxFrames;
+        try {
+            stereoRecordBuffer.assign(frameCapacity * 2, 0.f);
+        } catch (const std::bad_alloc&) {
+            return false;
+        }
+        stereoRecordCapacity = frameCapacity;
+        stereoRecordWritePos.store(0, std::memory_order_relaxed);
+        stereoRecordActive.store(true, std::memory_order_release);
+        return true;
+    }
+
+    void stopStereoRecording() {
+        stereoRecordActive.store(false, std::memory_order_release);
+    }
+
+    void clearStereoRecording() {
+        stopStereoRecording();
+        stereoRecordGeneration.fetch_add(1, std::memory_order_acq_rel);
+        while (stereoRecordReaders.load(std::memory_order_acquire) > 0) {
+            std::this_thread::yield();
+        }
+        std::vector<float>().swap(stereoRecordBuffer);
+        stereoRecordCapacity = 0;
+        stereoRecordWritePos.store(0, std::memory_order_relaxed);
+    }
+
+    int getStereoRecordedFrameCount() {
+        return (int)stereoRecordWritePos.load(std::memory_order_acquire);
+    }
+
+    int getStereoRecordedPcm(short* out, int maxFrames) {
+        int frames = getStereoRecordedFrameCount();
+        if (frames > maxFrames) frames = maxFrames;
+        for (int i = 0; i < frames * 2; i++) {
+            float sample = stereoRecordBuffer[(size_t)i];
+            if (sample > 1.f) sample = 1.f;
+            if (sample < -1.f) sample = -1.f;
+            out[i] = (short)(sample * 32767.f);
+        }
+        return frames;
     }
 
     // ── Process one command (called from audio thread) ────────────────────────
@@ -1552,6 +1640,52 @@ Java_com_pramod_loopmidi_AudioEngine_nativeGetRecordedPcm(
     int copied = e->getRecordedPcm((short*)data, (int)len);
     env->ReleaseShortArrayElements(out, data, 0);
     return (jint)copied;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeStartStereoRecording(
+        JNIEnv* env, jobject obj, jint maxFrames) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    return e && e->startStereoRecording((int)maxFrames) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeStopStereoRecording(JNIEnv* env, jobject obj) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    if (e) e->stopStereoRecording();
+}
+
+JNIEXPORT jint JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeGetStereoRecordedFrameCount(
+        JNIEnv* env, jobject obj) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    return e ? (jint)e->getStereoRecordedFrameCount() : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeGetStereoRecordedPcm(
+        JNIEnv* env, jobject obj, jshortArray out) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    if (!e || !out) return 0;
+    jsize length = env->GetArrayLength(out);
+    jshort* data = env->GetShortArrayElements(out, nullptr);
+    int copied = e->getStereoRecordedPcm((short*)data, (int)length / 2);
+    env->ReleaseShortArrayElements(out, data, 0);
+    return (jint)copied;
+}
+
+JNIEXPORT void JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeSetExportOutputMuted(
+        JNIEnv* env, jobject obj, jboolean muted) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    if (e) e->exportMuteOutput.store(muted == JNI_TRUE, std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeClearStereoRecording(
+        JNIEnv* env, jobject obj) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    if (e) e->clearStereoRecording();
 }
 
 } // extern "C"

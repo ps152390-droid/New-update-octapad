@@ -318,6 +318,10 @@
                     <Button android:id="@+id/btnSaveKit" style="@style/ProPanelButton" android:text="SAVE" />
                 </LinearLayout>
                 <LinearLayout style="@style/ProPanelCell">
+                    <TextView style="@style/ProPanelLabel" android:text="SOUND EXPORT" />
+                    <Button android:id="@id/btnExportSounds" style="@style/ProPanelButton" android:text="EXPORT" />
+                </LinearLayout>
+                <LinearLayout style="@style/ProPanelCell">
                     <TextView style="@style/ProPanelLabel" android:text="LOAD KIT" />
                     <Button android:id="@+id/btnLoadKit" style="@style/ProPanelButton" android:text="LOAD" />
                 </LinearLayout>
