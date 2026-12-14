@@ -2442,6 +2442,11 @@ public class MainActivity extends Activity {
         this.txtKitName = (TextView) findViewById(R.id.txtKitName);
         this.txtSelectedPad = (TextView) findViewById(R.id.txtSelectedPad);
         this.txtKitTelemetry = (TextView) findViewById(R.id.txtKitTelemetry);
+        this.txtKitTelemetry.setOnClickListener(v -> {
+            if (activeParameterMode != PARAMETER_INSTRUMENT
+                    || getSelectedPadDecayEnabled() || getSelectedPadDelayEnabled()) return;
+            showSelectedInstrumentSoundList();
+        });
         this.txtMidiStatus = (TextView) findViewById(R.id.txtMidiStatus);
         this.txtMidiStatus.setText("MIDI status: disconnected");
         this.btnEditMode = (Button) findViewById(R.id.btnEditMode);
@@ -3236,18 +3241,18 @@ public class MainActivity extends Activity {
             boolean bankB = bankMode == BANK_B;
             int currentRaw = bankB ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
             Uri currentUri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
-            int current = -1;
+            int current = 0;
             for (int i = 0; i < sounds.size(); i++) {
                 InstrumentSound sound = sounds.get(i);
                 if ((sound.rawResourceId != 0 && sound.rawResourceId == currentRaw)
                         || (sound.uri != null && sound.uri.equals(currentUri))) {
-                    current = i;
+                    current = i + 1;
                     break;
                 }
             }
-            int next = current < 0 ? (amount > 0 ? 0 : sounds.size() - 1)
-                    : ((current + amount) % sounds.size() + sounds.size()) % sounds.size();
-            applyInstrumentSound(pad, sounds.get(next));
+            int next = Math.max(0, Math.min(sounds.size(), current + amount));
+            if (next == 0) muteInstrumentSound(pad);
+            else applyInstrumentSound(pad, sounds.get(next - 1));
             return;
         }
 
@@ -3682,6 +3687,12 @@ public class MainActivity extends Activity {
         selectedInstrumentSeries = series;
         prefs.edit().putString("instrument_series", series).apply();
         updateKitTelemetry();
+        ArrayList<InstrumentSound> sounds = getInstrumentSounds(series);
+        if (sounds.isEmpty()) {
+            Toast.makeText(this, "No sounds in this instrument series", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        applyInstrumentSound(activePadFocus, sounds.get(0));
     }
 
     private void showParameterModeDialog() {
@@ -3707,13 +3718,23 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Instrument database — PAD " + (activePadFocus + 1))
                 .setItems(labels, (dialog, which) -> {
-                    selectedInstrumentSeries = series.get(which);
-                    prefs.edit().putString("instrument_series", selectedInstrumentSeries).apply();
+                    selectInstrumentSeries(series.get(which));
                     showInstrumentSoundList(selectedInstrumentSeries);
                 })
                 .setNeutralButton("Import WAV series", (dialog, which) -> launchInstrumentSeriesPicker())
                 .setNegativeButton("Close", null)
                 .show();
+    }
+
+    private void showSelectedInstrumentSoundList() {
+        if ("Imported".equals(selectedInstrumentSeries)
+                || java.util.Arrays.asList(BUILT_IN_INSTRUMENT_SERIES)
+                        .contains(selectedInstrumentSeries)) {
+            showInstrumentSoundList(selectedInstrumentSeries);
+        } else {
+            ensureSPD20DatabaseLoaded(() ->
+                    showInstrumentSoundList(selectedInstrumentSeries));
+        }
     }
 
     private void showInstrumentSoundList(String series) {
@@ -3722,12 +3743,16 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "No WAV sounds found in " + series, Toast.LENGTH_LONG).show();
             return;
         }
-        String[] labels = new String[sounds.size()];
-        for (int i = 0; i < sounds.size(); i++) labels[i] = sounds.get(i).name;
+        String[] labels = new String[sounds.size() + 1];
+        labels[0] = "MUTE (0)";
+        for (int i = 0; i < sounds.size(); i++) labels[i + 1] = sounds.get(i).name;
         new AlertDialog.Builder(this)
                 .setTitle(series.toUpperCase(java.util.Locale.US) + " — choose sound")
                 .setItems(labels, (dialog, which) ->
-                        applyInstrumentSound(activePadFocus, sounds.get(which)))
+                        {
+                            if (which == 0) muteInstrumentSound(activePadFocus);
+                            else applyInstrumentSound(activePadFocus, sounds.get(which - 1));
+                        })
                 .setNegativeButton("Back", (dialog, which) -> showInstrumentDatabase())
                 .show();
     }
@@ -3956,7 +3981,7 @@ public class MainActivity extends Activity {
         editor.putStringSet("instrument_custom_uris", uriTexts)
                 .putString("instrument_series", "Imported").apply();
         loadCustomInstrumentSounds();
-        selectedInstrumentSeries = "Imported";
+        selectInstrumentSeries("Imported");
         showInstrumentSoundList(selectedInstrumentSeries);
     }
 
@@ -4029,6 +4054,28 @@ public class MainActivity extends Activity {
                         Toast.LENGTH_SHORT).show();
             });
         });
+    }
+
+    private void muteInstrumentSound(int pad) {
+        if (pad < 0 || pad >= 8) return;
+        if (bankMode != BANK_B) {
+            if (audioEngine != null) audioEngine.stopPad(pad);
+            selectedWavUris[pad] = null;
+            selectedRawResIds[pad] = 0;
+            samples[pad] = null;
+            clearTrimRange(false, kitIndex, pad);
+        }
+        if (bankMode != BANK_A) {
+            if (audioEngine != null) audioEngine.stopPad(pad + 8);
+            selectedWavUrisB[pad] = null;
+            selectedRawResIdsB[pad] = 0;
+            samplesB[pad] = null;
+            clearTrimRange(true, kitIndexB, pad);
+        }
+        selectedPad = pad;
+        if (txtSelectedPad != null) txtSelectedPad.setText(selectedPadLabel(pad));
+        updateKitTelemetry();
+        saveKitToMemory(kitIndex);
     }
 
     public void onMasterPitchMinus(View view) {
