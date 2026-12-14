@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
     private static final int MAX_DELAY_TIME_MS = 500;
     private static final int PAD_COUNT = 8;
     private static final int PITCH_MIN_SEMITONES = -24;
-    private static final int PITCH_MAX_SEMITONES = 12;
+    private static final int PITCH_MAX_SEMITONES = 24;
     private static final String[] PITCH_NOTE_NAMES = {
             "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
     };
@@ -2928,7 +2928,13 @@ public class MainActivity extends Activity {
         setupKitHoldButton(this.btnPrevKit, -1);
         setupKitHoldButton(this.btnNextKit, +1);
         // ── Kit Jump: tap kit name → number keyboard → jump instantly ─────────
-        this.txtKitName.setOnClickListener(v -> showKitJumpDialog());
+        this.txtKitName.setOnClickListener(v -> {
+            if (activeParameterMode == PARAMETER_INSTRUMENT) {
+                ensureSPD20DatabaseLoaded(this::showInstrumentSeriesMenu);
+            } else {
+                showKitJumpDialog();
+            }
+        });
         this.btnLoadKit.setOnClickListener(new View.OnClickListener() { // from class: com.pramod.loopmidi.MainActivity.9
             @Override // android.view.View.OnClickListener
             public void onClick(View v) {
@@ -3053,7 +3059,7 @@ public class MainActivity extends Activity {
 
     private void updatePitchValue(SeekBar seekBar, TextView valueView) {
         if (seekBar != null && valueView != null) {
-            valueView.setText(pitchNoteForProgress(seekBar.getProgress()));
+            valueView.setText(pitchDisplayForProgress(seekBar.getProgress()));
         }
     }
 
@@ -3079,8 +3085,19 @@ public class MainActivity extends Activity {
         return PITCH_NOTE_NAMES[note] + octave;
     }
 
-    private String pitchNoteForRatio(float ratio) {
-        return pitchNoteForProgress(pitchProgressForRatio(ratio));
+    private String pitchDisplayForProgress(int progress) {
+        int clamped = Math.max(0, Math.min(
+                PITCH_MAX_SEMITONES - PITCH_MIN_SEMITONES, progress));
+        int semitones = PITCH_MIN_SEMITONES + clamped;
+        String offset = semitones > 0 ? "+" + semitones : String.valueOf(semitones);
+        return pitchNoteForProgress(clamped) + " (" + offset + " st)";
+    }
+
+    private String pitchDisplayForRatio(float ratio) {
+        int progress = pitchProgressForRatio(ratio);
+        int semitones = PITCH_MIN_SEMITONES + progress;
+        String offset = semitones > 0 ? "+" + semitones : String.valueOf(semitones);
+        return pitchNoteForProgress(progress) + " (" + offset + " semitones)";
     }
 
     private void updateAllSeekBarPercentageValues() {
@@ -3630,37 +3647,28 @@ public class MainActivity extends Activity {
     }
 
     private void showInstrumentSeriesMenu() {
-        if (btnModeInst == null) return;
-        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, btnModeInst);
-        menu.getMenu().add("Roland SPD-20 Wav Ton All Series (704 sounds)")
-                .setOnMenuItemClickListener(item -> {
-            selectInstrumentSeries(SPD20_ALL_SERIES);
-            return true;
-        });
-        for (String series : spd20InstrumentSeries.keySet()) {
-            menu.getMenu().add(series).setOnMenuItemClickListener(item -> {
-                selectInstrumentSeries(series);
-                return true;
-            });
+        ArrayList<String> series = new ArrayList<>();
+        series.add(SPD20_ALL_SERIES);
+        series.addAll(spd20InstrumentSeries.keySet());
+        for (String builtIn : BUILT_IN_INSTRUMENT_SERIES) {
+            if (!series.contains(builtIn)) series.add(builtIn);
         }
-        for (String series : BUILT_IN_INSTRUMENT_SERIES) {
-            menu.getMenu().add(series.toUpperCase(java.util.Locale.US))
-                    .setOnMenuItemClickListener(item -> {
-                        selectInstrumentSeries(series);
-                        return true;
-                    });
+        if (!customInstrumentSounds.isEmpty()) series.add("Imported");
+        String[] labels = new String[series.size() + 1];
+        labels[0] = "Import WAV series…";
+        for (int i = 0; i < series.size(); i++) {
+            labels[i + 1] = SPD20_ALL_SERIES.equals(series.get(i))
+                    ? "Roland SPD-20 Wav Ton All Series (704 sounds)"
+                    : series.get(i).toUpperCase(java.util.Locale.US);
         }
-        if (!customInstrumentSounds.isEmpty()) {
-            menu.getMenu().add("Imported WAVs").setOnMenuItemClickListener(item -> {
-                selectInstrumentSeries("Imported");
-                return true;
-            });
-        }
-        menu.getMenu().add("Import WAV series…").setOnMenuItemClickListener(item -> {
-            launchInstrumentSeriesPicker();
-            return true;
-        });
-        menu.show();
+        new AlertDialog.Builder(this)
+                .setTitle("Choose instrument series")
+                .setItems(labels, (dialog, which) -> {
+                    if (which == 0) launchInstrumentSeriesPicker();
+                    else selectInstrumentSeries(series.get(which - 1));
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void selectInstrumentSeries(String series) {
@@ -3800,6 +3808,7 @@ public class MainActivity extends Activity {
             String seriesInitial = seriesName == null || seriesName.isEmpty()
                     ? "?" : seriesName.substring(0, 1).toUpperCase(java.util.Locale.US);
             if (txtKitName != null) {
+                txtKitName.setContentDescription("Tap to choose instrument series");
                 String bankLabel = bankMode == BANK_B ? "BANK B"
                         : bankMode == LAYER_AB ? "BANK A+B" : "BANK A";
                 txtKitName.setSingleLine(true);
@@ -3824,6 +3833,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (txtKitName != null) {
+            txtKitName.setContentDescription("Tap to jump to kit");
             txtKitName.setSelected(false);
             txtKitName.setEllipsize(android.text.TextUtils.TruncateAt.END);
             txtKitName.setMarqueeRepeatLimit(0);
@@ -3872,7 +3882,7 @@ public class MainActivity extends Activity {
             value = Math.round((bankB ? padVolumeB[pad] : padVolume[pad]) * 100f) + "%";
         } else {
             mode = "Pitch";
-            value = pitchNoteForRatio(bankB ? padPitchB[pad] : padPitch[pad]);
+            value = pitchDisplayForRatio(bankB ? padPitchB[pad] : padPitch[pad]);
         }
         txtKitTelemetry.setText("Parameter: " + mode + "\nPad: " + (pad + 1)
                 + "\nValue: " + value);
