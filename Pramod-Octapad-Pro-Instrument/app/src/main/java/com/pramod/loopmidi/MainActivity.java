@@ -3102,11 +3102,11 @@ public class MainActivity extends Activity {
     }
 
     public void onDelayTimeMinus(View view) {
-        adjustDelayTime(-1);
+        adjustDelayTime(1);
     }
 
     public void onDelayTimePlus(View view) {
-        adjustDelayTime(1);
+        adjustDelayTime(-1);
     }
 
     private void adjustDelayTime(int amount) {
@@ -3195,7 +3195,7 @@ public class MainActivity extends Activity {
         }
         if (selectedEffectParameter == PARAMETER_EFFECT_DELAY
                 && getSelectedPadDelayEnabled()) {
-            adjustDelayTime(amount);
+            adjustDelayTime(-amount);
             return;
         }
         if (activeParameterMode == PARAMETER_KIT) {
@@ -3261,7 +3261,7 @@ public class MainActivity extends Activity {
             adjustDecayTime(delta);
         } else if (selectedEffectParameter == PARAMETER_EFFECT_DELAY
                 && getSelectedPadDelayEnabled()) {
-            adjustDelayTime(delta);
+            adjustDelayTime(-delta);
         } else if (btnModeKit == null) {
             changeKitBy(delta);
         } else if (activeParameterMode == PARAMETER_KIT) {
