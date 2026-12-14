@@ -60,11 +60,13 @@ public class AudioEngine {
     private native void nativeLoadSample(int padIndex, short[] pcm, int frames, int channels);
     private native void nativePlaySample(int padIndex, float volume, float pitch,
                                          boolean delayOn, float delayMs, float delayLevel,
+                                         boolean delayDryOn, boolean delayFxOn,
                                          float eqLow, float eqMid, float eqHigh,
                                          int chokeGroup, float attackMs, float releaseMs);
     // New: one-shot/drum with independent speed + pitch (both applied via resampling)
     private native void nativePlaySampleSP(int padIndex, float volume, float speed, float pitch,
                                            boolean delayOn, float delayMs, float delayLevel,
+                                           boolean delayDryOn, boolean delayFxOn,
                                            float eqLow, float eqMid, float eqHigh,
                                            int chokeGroup, float attackMs, float releaseMs, float pan);
     // speed = time-stretch factor (1.0=normal, 2.0=2x faster, pitch unchanged)
@@ -76,7 +78,8 @@ public class AudioEngine {
     private native void nativeStopPad(int padIndex);
     private native void nativeUpdatePadPitch(int padIndex, float pitch);
     private native void nativeUpdatePadDelay(int padIndex, boolean delayOn,
-                                             float delayMs, float delayLevel);
+                                             float delayMs, float delayLevel,
+                                             boolean delayDryOn, boolean delayFxOn);
     private native void nativeReleasePad(int padIndex, float releaseMs);
     // Restart the Oboe stream with new device-native parameters (called when
     // the audio output device changes, e.g. earphone plug/unplug).
@@ -176,7 +179,8 @@ public class AudioEngine {
             catch (UnsatisfiedLinkError e) { Log.w(TAG, "nativeUpdateLoopSpeedPitch not in .so"); }
             catch (Exception ignored)      { hasNativeUpdateLoopSpeedPitch = true; }
 
-            try { nativePlaySampleSP(0, 0f, 1f, 1f, false, 0f, 0f, 0f, 0f, 0f, 0, 0f, 0f, 0f); hasNativePlaySampleSP = true; }
+            try { nativePlaySampleSP(0, 0f, 1f, 1f, false, 0f, 0f,
+                    true, true, 0f, 0f, 0f, 0, 0f, 0f, 0f); hasNativePlaySampleSP = true; }
             catch (UnsatisfiedLinkError e) { Log.w(TAG, "nativePlaySampleSP not in .so"); }
             catch (Exception ignored)      { hasNativePlaySampleSP = true; }
         }
@@ -404,6 +408,17 @@ public class AudioEngine {
                            boolean delayOn, float delayMs, float delayLevel,
                            float eqLow, float eqMid, float eqHigh,
                            int chokeGroup, float attackMs, float releaseMs, float pan) {
+        playSample(padIndex, sample, volume, speed, pitch, loopMode,
+                delayOn, delayMs, delayLevel, eqLow, eqMid, eqHigh,
+                chokeGroup, attackMs, releaseMs, pan, true, true);
+    }
+
+    public void playSample(int padIndex, SampleData sample,
+                           float volume, float speed, float pitch, int loopMode,
+                           boolean delayOn, float delayMs, float delayLevel,
+                           float eqLow, float eqMid, float eqHigh,
+                           int chokeGroup, float attackMs, float releaseMs, float pan,
+                           boolean delayDryOn, boolean delayFxOn) {
         try {
             if (!nativeAvailable || sample == null || !sample.loaded) return;
             float vol  = Math.max(0f, Math.min(1f, volume));
@@ -417,6 +432,7 @@ public class AudioEngine {
                 // the speed slider actually work in one-shot and drum pad modes.
                 nativePlaySampleSP(padIndex, vol, spd, rate,
                         delayOn, delayMs, delayLevel,
+                        delayDryOn, delayFxOn,
                         eqLow, eqMid, eqHigh,
                         chokeGroup, attackMs, releaseMs,
                         Math.max(-1f, Math.min(1f, pan)));
@@ -424,6 +440,7 @@ public class AudioEngine {
                 // Fallback: old path (speed ignored, pitch only; pan not supported)
                 nativePlaySample(padIndex, vol, rate,
                         delayOn, delayMs, delayLevel,
+                        delayDryOn, delayFxOn,
                         eqLow, eqMid, eqHigh,
                         chokeGroup, attackMs, releaseMs);
             }
@@ -488,10 +505,15 @@ public class AudioEngine {
     }
 
     public void updatePadDelay(int padIndex, boolean delayOn, float delayMs, float delayLevel) {
+        updatePadDelay(padIndex, delayOn, delayMs, delayLevel, true, true);
+    }
+
+    public void updatePadDelay(int padIndex, boolean delayOn, float delayMs, float delayLevel,
+                               boolean delayDryOn, boolean delayFxOn) {
         if (!nativeAvailable) return;
         try {
             nativeUpdatePadDelay(padIndex, delayOn, Math.max(0f, delayMs),
-                    Math.max(0f, Math.min(1f, delayLevel)));
+                    Math.max(0f, Math.min(1f, delayLevel)), delayDryOn, delayFxOn);
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "nativeUpdatePadDelay missing", e);
         }

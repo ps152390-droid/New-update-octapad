@@ -153,6 +153,8 @@ struct Voice {
     std::atomic<float> pan{0.f};  // stereo pan: -1.0=full L, 0.0=center, +1.0=full R
     // Delay
     bool    delayOn    = false;
+    bool    delayDryOn = true;
+    bool    delayFxOn  = true;
     float   delayLevel = 0.f;
     int     delayOffset= 0;
     int     delayFreshFrames = 0; // Prevent a reused voice from echoing the previous pad.
@@ -183,6 +185,8 @@ struct Cmd {
     bool    delayOn;
     float   delayMs;
     float   delayLevel;
+    bool    delayDryOn;
+    bool    delayFxOn;
     float   eqLow;
     float   eqMid;
     float   eqHigh;
@@ -678,10 +682,13 @@ public:
 
                     // Mix to output — apply pan law to L/R (mono output: pan ignored).
                     if (nCh == 2) {
-                        out[2 * i]     += (sampL + echoMono) * lGain;
-                        out[2 * i + 1] += (sampR + echoMono) * rGain;
+                        out[2 * i]     += ((v.delayDryOn ? sampL : 0.f)
+                                + (v.delayFxOn ? echoMono : 0.f)) * lGain;
+                        out[2 * i + 1] += ((v.delayDryOn ? sampR : 0.f)
+                                + (v.delayFxOn ? echoMono : 0.f)) * rGain;
                     } else {
-                        out[i] += sampMono + echoMono;
+                        out[i] += (v.delayDryOn ? sampMono : 0.f)
+                                + (v.delayFxOn ? echoMono : 0.f);
                     }
 
                     if (v.delayFreshFrames < DELAY_BUF_SIZE) v.delayFreshFrames++;
@@ -843,6 +850,8 @@ public:
             v.chokeGroup  = c.chokeGroup;
             v.isLoop      = c.isLoop;
             v.delayOn     = c.delayOn;
+            v.delayDryOn  = c.delayDryOn;
+            v.delayFxOn   = c.delayFxOn;
             // Clamp to MAX_DELAY_FEEDBACK: delayLevel now doubles as the per-repeat
             // feedback amount, so 1.0 would make repeats decay forever without
             // fading out (endless buildup/clipping). This keeps the tail musical.
@@ -954,6 +963,8 @@ public:
                 Voice& dv = voices[dvi];
                 if (!dv.active.load() || dv.padIndex != c.padIdx || dv.isLoop) continue;
                 dv.delayOn = c.delayOn;
+                dv.delayDryOn = c.delayDryOn;
+                dv.delayFxOn = c.delayFxOn;
                 dv.delayLevel = std::min(std::max(0.f, c.delayLevel), MAX_DELAY_FEEDBACK);
                 dv.delayOffset = c.delayOn
                         ? (int)(c.delayMs * (sampleRate / 1000.f)) : 0;
@@ -1210,6 +1221,7 @@ public:
     // pitch: pitch-shift factor  (1.0 = normal pitch, independent of speed)
     void playSample(int padIdx, float volume, float speed, float pitch,
                     bool delayOn, float delayMs, float delayLevel,
+                    bool delayDryOn, bool delayFxOn,
                     float eqLow, float eqMid, float eqHigh,
                     int chokeGroup, float attackMs, float releaseMs,
                     float pan, bool isLoop) {
@@ -1226,6 +1238,8 @@ public:
         c.delayOn    = delayOn;
         c.delayMs    = delayMs;
         c.delayLevel = std::max(0.f, std::min(1.f, delayLevel));
+        c.delayDryOn = delayDryOn;
+        c.delayFxOn  = delayFxOn;
         // eqLow/eqMid/eqHigh arrive as dB-style gains (~-15..+15); clamp defensively
         // so a malformed value can't blow up the biquad coefficient math.
         c.eqLow      = std::max(-24.f, std::min(24.f, eqLow));
@@ -1241,7 +1255,8 @@ public:
 
     void playLoopSP(int padIdx, float volume, float speed, float pitchShift, float pan = 0.f) {
         if (padIdx >= 0 && padIdx < LOOP_VOICES) {
-            playSample(padIdx, volume, speed, pitchShift, false, 0.f, 0.f, 0.f, 0.f, 0.f, 0, 0.f, 0.f, pan, true);
+            playSample(padIdx, volume, speed, pitchShift, false, 0.f, 0.f,
+                    true, true, 0.f, 0.f, 0.f, 0, 0.f, 0.f, pan, true);
         }
     }
 
@@ -1281,13 +1296,16 @@ public:
         cmdQ.push(c);
     }
 
-    void updatePadDelay(int padIdx, bool delayOn, float delayMs, float delayLevel) {
+    void updatePadDelay(int padIdx, bool delayOn, float delayMs, float delayLevel,
+                        bool delayDryOn, bool delayFxOn) {
         Cmd c{};
         c.type = CMD_UPDATE_PAD_DELAY;
         c.padIdx = padIdx;
         c.delayOn = delayOn;
         c.delayMs = delayMs;
         c.delayLevel = std::max(0.f, std::min(1.f, delayLevel));
+        c.delayDryOn = delayDryOn;
+        c.delayFxOn = delayFxOn;
         cmdQ.push(c);
     }
 
@@ -1358,12 +1376,14 @@ Java_com_pramod_loopmidi_AudioEngine_nativePlaySample(
         JNIEnv* env, jobject obj,
         jint padIdx, jfloat volume, jfloat pitch,
         jboolean delayOn, jfloat delayMs, jfloat delayLevel,
+        jboolean delayDryOn, jboolean delayFxOn,
         jfloat eqLow, jfloat eqMid, jfloat eqHigh,
         jint chokeGroup, jfloat attackMs, jfloat releaseMs) {
     AudioEngineImpl* e = getEngine(env, obj);
     // Legacy path: speed=1.0, pan=0.0 (kept for backward compat). New code uses nativePlaySampleSP.
     if (e) e->playSample((int)padIdx, (float)volume, 1.f, (float)pitch,
                          (bool)delayOn, (float)delayMs, (float)delayLevel,
+                         (bool)delayDryOn, (bool)delayFxOn,
                          (float)eqLow, (float)eqMid, (float)eqHigh,
                          (int)chokeGroup, (float)attackMs, (float)releaseMs, 0.f, false);
 }
@@ -1377,11 +1397,13 @@ Java_com_pramod_loopmidi_AudioEngine_nativePlaySampleSP(
         JNIEnv* env, jobject obj,
         jint padIdx, jfloat volume, jfloat speed, jfloat pitch,
         jboolean delayOn, jfloat delayMs, jfloat delayLevel,
+        jboolean delayDryOn, jboolean delayFxOn,
         jfloat eqLow, jfloat eqMid, jfloat eqHigh,
         jint chokeGroup, jfloat attackMs, jfloat releaseMs, jfloat pan) {
     AudioEngineImpl* e = getEngine(env, obj);
     if (e) e->playSample((int)padIdx, (float)volume, (float)speed, (float)pitch,
                          (bool)delayOn, (float)delayMs, (float)delayLevel,
+                         (bool)delayDryOn, (bool)delayFxOn,
                          (float)eqLow, (float)eqMid, (float)eqHigh,
                          (int)chokeGroup, (float)attackMs, (float)releaseMs,
                          (float)pan, false);
@@ -1396,7 +1418,8 @@ Java_com_pramod_loopmidi_AudioEngine_nativePlayLoop(
         jint padIdx, jfloat volume, jfloat speed, jfloat pitch) {
     AudioEngineImpl* e = getEngine(env, obj);
     if (e) e->playSample((int)padIdx, (float)volume, (float)speed, (float)pitch,
-                         false, 0.f, 0.f, 0.f, 0.f, 0.f, 0, 0.f, 0.f, 0.f, true);
+                         false, 0.f, 0.f, true, true,
+                         0.f, 0.f, 0.f, 0, 0.f, 0.f, 0.f, true);
 }
 
 // nativePlayLoopSP: start loop with independent speed + pitch
@@ -1453,10 +1476,11 @@ Java_com_pramod_loopmidi_AudioEngine_nativeUpdatePadPitch(JNIEnv* env, jobject o
 JNIEXPORT void JNICALL
 Java_com_pramod_loopmidi_AudioEngine_nativeUpdatePadDelay(
         JNIEnv* env, jobject obj, jint padIdx, jboolean delayOn,
-        jfloat delayMs, jfloat delayLevel) {
+        jfloat delayMs, jfloat delayLevel, jboolean delayDryOn, jboolean delayFxOn) {
     AudioEngineImpl* e = getEngine(env, obj);
     if (e) e->updatePadDelay((int)padIdx, (bool)delayOn,
-                             (float)delayMs, (float)delayLevel);
+                             (float)delayMs, (float)delayLevel,
+                             (bool)delayDryOn, (bool)delayFxOn);
 }
 
 // Called from Java AudioDeviceCallback when the audio output device changes
