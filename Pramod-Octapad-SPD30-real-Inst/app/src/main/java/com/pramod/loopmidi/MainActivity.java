@@ -3724,7 +3724,16 @@ public class MainActivity extends Activity {
             }
             String seriesInitial = seriesName == null || seriesName.isEmpty()
                     ? "?" : seriesName.substring(0, 1).toUpperCase(java.util.Locale.US);
-            if (txtKitName != null) txtKitName.setText(seriesInitial);
+            if (txtKitName != null) {
+                String bankLabel = bankMode == BANK_B ? "BANK B"
+                        : bankMode == LAYER_AB ? "BANK A+B" : "BANK A";
+                txtKitName.setSingleLine(true);
+                txtKitName.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
+                txtKitName.setMarqueeRepeatLimit(-1);
+                txtKitName.setSelected(true);
+                txtKitName.setTextSize(16);
+                txtKitName.setText(seriesInitial + " | " + bankLabel + " | PAD " + (pad + 1));
+            }
             txtKitTelemetry.setSingleLine(true);
             txtKitTelemetry.setMaxLines(1);
             txtKitTelemetry.setEllipsize(android.text.TextUtils.TruncateAt.MARQUEE);
@@ -3739,7 +3748,13 @@ public class MainActivity extends Activity {
             updatePadEffectToggleButtons();
             return;
         }
-        if (txtKitName != null) txtKitName.setText(bankB ? currentKitNameB : currentKitName);
+        if (txtKitName != null) {
+            txtKitName.setSelected(false);
+            txtKitName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            txtKitName.setMarqueeRepeatLimit(0);
+            txtKitName.setTextSize(20);
+            txtKitName.setText(bankB ? currentKitNameB : currentKitName);
+        }
         txtKitTelemetry.setSingleLine(false);
         txtKitTelemetry.setMaxLines(3);
         txtKitTelemetry.setEllipsize(android.text.TextUtils.TruncateAt.END);

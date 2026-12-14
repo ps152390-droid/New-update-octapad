@@ -23,9 +23,9 @@ are sent to active voices immediately and retained for the next hit.
 **Roland SPD-20 Wav Ton All Series (704 sounds)** option and 16 individual
 sound categories, plus the existing built-in series and folder import. The
 first SPD-20 database load extracts about 100 MiB into app storage. The LCD
-keeps its existing dimensions and shows the selected series initial, full
-instrument filename, and its position in that series in larger scrolling text
-while instrument mode is active.
+keeps its existing dimensions and shows the selected series initial, active
+bank, and pad on its first line. The full instrument filename and its position
+in that series appear in larger scrolling text on the next line.
 Edits remain scoped to the current pad and selected bank; A+B applies to that
 pad in both banks. Kit-folder exports include separate A/B instruments and
 per-bank volume, pitch, delay, and Decay settings. The LCD uses larger bold text
