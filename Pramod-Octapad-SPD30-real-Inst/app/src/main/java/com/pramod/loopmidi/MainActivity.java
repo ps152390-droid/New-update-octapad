@@ -42,6 +42,7 @@ import android.widget.Toast;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.documentfile.provider.DocumentFile;
 import com.pramod.loopmidi.AudioEngine;
+import java.io.File;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -87,6 +88,8 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_SINGLE_WAV = 5001;
     private static final int REQ_SAVE_TRIMMED_WAV = 5002;
     private static final int REQ_EXPORT_STEREO_SOUNDS = 5003;
+    private static final int REQ_SAVE_ALL_KITS_BACKUP = 5004;
+    private static final int REQ_LOAD_ALL_KITS_BACKUP = 5005;
     private static final int REQ_SAVE_FOLDER = 2001;
     private static final String TAG = "MainActivity";
     private static final String[] BUILT_IN_INSTRUMENT_SERIES = {
@@ -172,9 +175,12 @@ public class MainActivity extends Activity {
     private Button btnRenameKit;
     private Button btnSaveKit;
     private Button btnExportSounds;
+    private Button btnBackup;
     private volatile boolean exportInProgress;
     private volatile boolean cancelStereoExport;
     private android.app.ProgressDialog stereoExportProgress;
+    private volatile boolean backupInProgress;
+    private android.app.ProgressDialog backupProgress;
     private CheckBox chkDelay;
     private CheckBox chkDecay;
     private View fxControlBar;
@@ -2491,6 +2497,7 @@ public class MainActivity extends Activity {
         this.btnThemeToggle = (Button) findViewById(R.id.btnThemeToggle);
         this.btnSaveKit = (Button) findViewById(R.id.btnSaveKit);
         this.btnExportSounds = (Button) findViewById(R.id.btnExportSounds);
+        this.btnBackup = (Button) findViewById(R.id.btnBackup);
         this.btnLoadKit = (Button) findViewById(R.id.btnLoadKit);
         this.btnRenameKit = (Button) findViewById(R.id.btnRenameKit);
         this.btnPrevKit = (Button) findViewById(R.id.btnPrevKit);
@@ -2847,6 +2854,9 @@ public class MainActivity extends Activity {
         });
         if (this.btnExportSounds != null) {
             this.btnExportSounds.setOnClickListener(v -> startStereoKitExportPicker());
+        }
+        if (this.btnBackup != null) {
+            this.btnBackup.setOnClickListener(v -> showKitBackupMenu());
         }
         Button button2 = this.btnEq;
         if (button2 != null) {
@@ -6040,7 +6050,7 @@ public class MainActivity extends Activity {
     }
 
     private void startStereoKitExportPicker() {
-        if (exportInProgress) return;
+        if (exportInProgress || backupInProgress) return;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -6050,6 +6060,407 @@ public class MainActivity extends Activity {
         } catch (ActivityNotFoundException error) {
             Toast.makeText(this, "No folder picker is available for sound export.",
                     Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showKitBackupMenu() {
+        if (backupInProgress || exportInProgress) return;
+        String[] actions = {"Save Kit", "Load Kit", "Save All", "Load All"};
+        new AlertDialog.Builder(this)
+                .setTitle("Kit Backup")
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) {
+                        showSaveKitNameDialog();
+                    } else if (which == 1) {
+                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                        startActivityForResult(intent, REQ_LOAD_FOLDER);
+                    } else if (which == 2) {
+                        startSaveAllKitsBackupPicker();
+                    } else if (which == 3) {
+                        startLoadAllKitsBackupPicker();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void startSaveAllKitsBackupPicker() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE,
+                "Octapad_All_Kits_" + System.currentTimeMillis() + ".zip");
+        try {
+            startActivityForResult(intent, REQ_SAVE_ALL_KITS_BACKUP);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "No file picker is available for backup.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startLoadAllKitsBackupPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_LOAD_ALL_KITS_BACKUP);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "No file picker is available to restore a backup.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private boolean isKitBackupPreferenceKey(String key) {
+        return key.startsWith("kit_")
+                || KEY_KIT_INDEX.equals(key)
+                || "kit_index_B".equals(key)
+                || "bank_mode".equals(key)
+                || "loop_master_volume".equals(key)
+                || "drum_master_pitch".equals(key);
+    }
+
+    private boolean isBackupSoundUriKey(String key) {
+        return key.matches("kit_\\d+_(?:B_)?uri_\\d+")
+                || key.matches("kit_\\d+_assist_uri");
+    }
+
+    private boolean isKitFolderReferenceKey(String key) {
+        return key.endsWith("_list_root")
+                || key.endsWith("_tree_uri")
+                || key.endsWith("_folder_name");
+    }
+
+    private void startAllKitsBackup(Uri uri, boolean restore) {
+        if (backupInProgress || exportInProgress) return;
+        if (!restore) saveKitToMemory(kitIndex);
+        backupInProgress = true;
+        backupProgress = new android.app.ProgressDialog(this);
+        backupProgress.setTitle(restore ? "Restoring kit backup" : "Saving kit backup");
+        backupProgress.setMessage(restore
+                ? "Reading all kits and sounds..." : "Preparing all kits and sounds...");
+        backupProgress.setCancelable(false);
+        backupProgress.show();
+        try {
+            kitLoadExecutor.execute(() -> {
+                Exception failure = null;
+                File restoredAssets = null;
+                try {
+                    if (restore) {
+                        restoredAssets = restoreAllKitsBackup(uri);
+                    } else {
+                        writeAllKitsBackup(uri);
+                    }
+                } catch (IOException | JSONException | SecurityException error) {
+                    failure = error;
+                    if (restoredAssets != null) deleteBackupStagingDirectory(restoredAssets);
+                }
+                Exception resultFailure = failure;
+                boolean restored = restore && failure == null;
+                runOnUiThread(() -> {
+                    backupInProgress = false;
+                    if (backupProgress != null && backupProgress.isShowing()) {
+                        backupProgress.dismiss();
+                    }
+                    backupProgress = null;
+                    if (resultFailure != null) {
+                        Log.e(TAG, "All-kits backup operation failed.", resultFailure);
+                        Toast.makeText(this, (restore ? "Restore failed: " : "Backup failed: ")
+                                + resultFailure.getMessage(), Toast.LENGTH_LONG).show();
+                    } else if (restored) {
+                        reloadRestoredKitState();
+                        Toast.makeText(this, "All kits and settings restored.",
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "All kits backup saved.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            backupInProgress = false;
+            if (backupProgress != null && backupProgress.isShowing()) backupProgress.dismiss();
+            backupProgress = null;
+            Toast.makeText(this, "Could not start the backup operation.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void reloadRestoredKitState() {
+        kitIndex = Math.max(1, Math.min(MAX_KITS, prefs.getInt(KEY_KIT_INDEX, 1)));
+        bankMode = prefs.getInt("bank_mode", BANK_A);
+        drumMasterVolume = prefs.getFloat("loop_master_volume", 1.0f);
+        drumMasterPitch = prefs.getFloat("drum_master_pitch", 1.0f);
+        updateBankToggleButton();
+        if (seekMasterVolume != null) {
+            seekMasterVolume.setProgress((int) (drumMasterVolume * 100.0f));
+        }
+        if (seekMasterPitch != null) {
+            seekMasterPitch.setProgress((int) (drumMasterPitch * 100.0f));
+        }
+        loadKitFromMemory(kitIndex);
+    }
+
+    private void writeAllKitsBackup(Uri destination) throws IOException, JSONException {
+        java.util.Map<String, ?> allPreferences = new java.util.HashMap<>(prefs.getAll());
+        JSONObject serializedPreferences = new JSONObject();
+        java.util.LinkedHashMap<String, Uri> soundUris = new java.util.LinkedHashMap<>();
+        int assetIndex = 0;
+        for (java.util.Map.Entry<String, ?> entry : allPreferences.entrySet()) {
+            String key = entry.getKey();
+            if (!isKitBackupPreferenceKey(key) || isKitFolderReferenceKey(key)) continue;
+            Object value = entry.getValue();
+            JSONObject item = new JSONObject();
+            if (value instanceof String && isBackupSoundUriKey(key)) {
+                String assetName = String.format(java.util.Locale.US,
+                        "assets/%06d.bin", assetIndex++);
+                item.put("type", "uri");
+                item.put("value", assetName);
+                soundUris.put(assetName, Uri.parse((String) value));
+            } else if (value instanceof String) {
+                item.put("type", "string");
+                item.put("value", value);
+            } else if (value instanceof Boolean) {
+                item.put("type", "boolean");
+                item.put("value", value);
+            } else if (value instanceof Integer) {
+                item.put("type", "int");
+                item.put("value", value);
+            } else if (value instanceof Long) {
+                item.put("type", "long");
+                item.put("value", value);
+            } else if (value instanceof Float) {
+                item.put("type", "float");
+                item.put("value", value);
+            } else if (value instanceof java.util.Set<?>) {
+                JSONArray strings = new JSONArray();
+                for (Object string : (java.util.Set<?>) value) {
+                    if (!(string instanceof String)) {
+                        throw new IOException("Unsupported setting in kit backup: " + key);
+                    }
+                    strings.put(string);
+                }
+                item.put("type", "string_set");
+                item.put("value", strings);
+            } else {
+                throw new IOException("Unsupported setting in kit backup: " + key);
+            }
+            serializedPreferences.put(key, item);
+        }
+        JSONObject manifest = new JSONObject();
+        manifest.put("schema", 1);
+        manifest.put("package", getPackageName());
+        manifest.put("preferences", serializedPreferences);
+
+        OutputStream output = getContentResolver().openOutputStream(destination, "w");
+        if (output == null) throw new IOException("Could not open the backup file.");
+        try (java.util.zip.ZipOutputStream zip =
+                     new java.util.zip.ZipOutputStream(output)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("manifest.json"));
+            zip.write(manifest.toString().getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+            byte[] buffer = new byte[16 * 1024];
+            for (java.util.Map.Entry<String, Uri> sound : soundUris.entrySet()) {
+                InputStream input = getContentResolver().openInputStream(sound.getValue());
+                if (input == null) {
+                    throw new IOException("Could not read kit sound " + sound.getValue());
+                }
+                try (InputStream source = input) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(sound.getKey()));
+                    int count;
+                    while ((count = source.read(buffer)) != -1) zip.write(buffer, 0, count);
+                    zip.closeEntry();
+                }
+            }
+        }
+    }
+
+    private File restoreAllKitsBackup(Uri sourceUri)
+            throws IOException, JSONException {
+        File staging = new File(getFilesDir(),
+                "kit_backup_restore_" + java.util.UUID.randomUUID());
+        if (!staging.mkdir()) throw new IOException("Could not prepare restore storage.");
+        byte[] manifestBytes = null;
+        long totalBytes = 0;
+        int entryCount = 0;
+        java.util.HashSet<String> seenEntries = new java.util.HashSet<>();
+        try (InputStream input = getContentResolver().openInputStream(sourceUri)) {
+            if (input == null) throw new IOException("Could not open the selected backup.");
+            try (java.util.zip.ZipInputStream zip =
+                         new java.util.zip.ZipInputStream(input)) {
+                java.util.zip.ZipEntry entry;
+                byte[] buffer = new byte[16 * 1024];
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (++entryCount > 7000) {
+                        throw new IOException("Backup contains too many files.");
+                    }
+                    if (!seenEntries.add(entry.getName())) {
+                        throw new IOException("Backup contains duplicate files.");
+                    }
+                    if (entry.isDirectory()) {
+                        throw new IOException("Backup contains an invalid folder entry.");
+                    }
+                    if ("manifest.json".equals(entry.getName())) {
+                        if (manifestBytes != null) {
+                            throw new IOException("Backup contains duplicate manifests.");
+                        }
+                        java.io.ByteArrayOutputStream manifestOutput =
+                                new java.io.ByteArrayOutputStream();
+                        int count;
+                        while ((count = zip.read(buffer)) != -1) {
+                            if (manifestOutput.size() + count > 16 * 1024 * 1024) {
+                                throw new IOException("Backup manifest is too large.");
+                            }
+                            manifestOutput.write(buffer, 0, count);
+                        }
+                        manifestBytes = manifestOutput.toByteArray();
+                    } else if (entry.getName().matches("assets/[0-9]{6}\\.bin")) {
+                        File asset = new File(staging,
+                                entry.getName().substring("assets/".length()));
+                        try (OutputStream assetOutput = new java.io.FileOutputStream(asset)) {
+                            int count;
+                            while ((count = zip.read(buffer)) != -1) {
+                                totalBytes += count;
+                                if (totalBytes > 2L * 1024L * 1024L * 1024L) {
+                                    throw new IOException("Backup sounds exceed the 2 GB limit.");
+                                }
+                                assetOutput.write(buffer, 0, count);
+                            }
+                        }
+                    } else {
+                        throw new IOException("Backup contains an unsupported file.");
+                    }
+                    zip.closeEntry();
+                }
+            }
+        } catch (IOException | SecurityException error) {
+            deleteBackupStagingDirectory(staging);
+            throw error;
+        }
+        if (manifestBytes == null) {
+            deleteBackupStagingDirectory(staging);
+            throw new IOException("The selected file is not an Octapad backup.");
+        }
+        try {
+        JSONObject manifest = new JSONObject(new String(manifestBytes,
+                java.nio.charset.StandardCharsets.UTF_8));
+        if (manifest.optInt("schema", -1) != 1
+                || !getPackageName().equals(manifest.optString("package"))) {
+            deleteBackupStagingDirectory(staging);
+            throw new IOException("Backup is for a different app or version.");
+        }
+        JSONObject serializedPreferences = manifest.optJSONObject("preferences");
+        if (serializedPreferences == null) {
+            deleteBackupStagingDirectory(staging);
+            throw new IOException("Backup is missing its kit database.");
+        }
+        java.util.HashMap<String, Object> restoredPreferences = new java.util.HashMap<>();
+        for (java.util.Iterator<String> keys = serializedPreferences.keys(); keys.hasNext();) {
+            String key = keys.next();
+            if (!isKitBackupPreferenceKey(key) || isKitFolderReferenceKey(key)) {
+                deleteBackupStagingDirectory(staging);
+                throw new IOException("Backup contains an unsupported setting.");
+            }
+            JSONObject item = serializedPreferences.getJSONObject(key);
+            String type = item.getString("type");
+            Object value;
+            switch (type) {
+                case "string":
+                    value = item.getString("value");
+                    break;
+                case "boolean":
+                    value = item.getBoolean("value");
+                    break;
+                case "int":
+                    value = item.getInt("value");
+                    break;
+                case "long":
+                    value = item.getLong("value");
+                    break;
+                case "float":
+                    value = (float) item.getDouble("value");
+                    break;
+                case "string_set": {
+                    JSONArray strings = item.getJSONArray("value");
+                    java.util.HashSet<String> set = new java.util.HashSet<>();
+                    for (int i = 0; i < strings.length(); i++) {
+                        set.add(strings.getString(i));
+                    }
+                    value = set;
+                    break;
+                }
+                case "uri": {
+                    if (!isBackupSoundUriKey(key)) {
+                        throw new IOException("Backup contains an invalid sound setting.");
+                    }
+                    String assetName = item.getString("value");
+                    if (!assetName.matches("assets/[0-9]{6}\\.bin")) {
+                        throw new IOException("Backup contains an invalid sound reference.");
+                    }
+                    File asset = new File(staging,
+                            assetName.substring("assets/".length()));
+                    if (!asset.isFile()) {
+                        throw new IOException("Backup is missing a kit sound.");
+                    }
+                    value = Uri.fromFile(asset).toString();
+                    break;
+                }
+                default:
+                    throw new IOException("Backup contains an unsupported setting type.");
+            }
+            restoredPreferences.put(key, value);
+        }
+
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : prefs.getAll().keySet()) {
+            if (isKitBackupPreferenceKey(key)) editor.remove(key);
+        }
+        for (java.util.Map.Entry<String, Object> entry : restoredPreferences.entrySet()) {
+            Object value = entry.getValue();
+            if (value instanceof String) editor.putString(entry.getKey(), (String) value);
+            else if (value instanceof Boolean) editor.putBoolean(entry.getKey(), (Boolean) value);
+            else if (value instanceof Integer) editor.putInt(entry.getKey(), (Integer) value);
+            else if (value instanceof Long) editor.putLong(entry.getKey(), (Long) value);
+            else if (value instanceof Float) editor.putFloat(entry.getKey(), (Float) value);
+            else if (value instanceof java.util.Set<?>) {
+                java.util.HashSet<String> set = new java.util.HashSet<>();
+                for (Object item : (java.util.Set<?>) value) set.add((String) item);
+                editor.putStringSet(entry.getKey(), set);
+            }
+        }
+        if (!editor.commit()) {
+            throw new IOException("Could not save the restored kit database.");
+        }
+        return staging;
+        } catch (IOException | JSONException | SecurityException error) {
+            deleteBackupStagingDirectory(staging);
+            throw error;
+        }
+    }
+
+    private void deleteBackupStagingDirectory(File directory) {
+        File filesRoot = getFilesDir();
+        try {
+            if (!directory.getCanonicalPath().startsWith(
+                    filesRoot.getCanonicalPath() + File.separator)) return;
+        } catch (IOException error) {
+            Log.e(TAG, "Could not validate temporary backup path.", error);
+            return;
+        }
+        File[] children = directory.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory()) deleteBackupStagingDirectory(child);
+                else if (!child.delete()) Log.w(TAG, "Could not remove temporary backup file.");
+            }
+        }
+        if (directory.exists() && !directory.delete()) {
+            Log.w(TAG, "Could not remove temporary backup folder.");
         }
     }
 
@@ -6089,7 +6500,7 @@ public class MainActivity extends Activity {
     }
 
     private void beginStereoKitExport(Uri destinationTree) {
-        if (exportInProgress) return;
+        if (exportInProgress || backupInProgress) return;
         AudioEngine engine = audioEngine;
         if (engine == null) {
             Toast.makeText(this, "Audio engine is not ready for sound export.",
@@ -6198,8 +6609,7 @@ public class MainActivity extends Activity {
                     throw new IOException("Could not read the stereo render for Pad "
                             + padNumber + ".");
                 }
-                String fileName = String.format(java.util.Locale.US,
-                        "PAD_%02d_STEREO.wav", padNumber);
+                String fileName = KitManager.DEFAULT_WAV_NAMES[pad];
                 DocumentFile outputFile = exportFolder.createFile("audio/wav", fileName);
                 if (outputFile == null) {
                     throw new IOException("Could not create " + fileName + ".");
@@ -6509,6 +6919,26 @@ public class MainActivity extends Activity {
                 return;
             }
             getWindow().getDecorView().post(() -> beginStereoKitExport(treeUri));
+            return;
+        }
+        if (requestCode == REQ_SAVE_ALL_KITS_BACKUP) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                startAllKitsBackup(data.getData(), false);
+            }
+            return;
+        }
+        if (requestCode == REQ_LOAD_ALL_KITS_BACKUP) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            Uri backupUri = data.getData();
+            new AlertDialog.Builder(this)
+                    .setTitle("Replace all saved kits?")
+                    .setMessage("This restores all kit slots and settings from the backup, "
+                            + "replacing the current saved kit database. Bundled preset "
+                            + "sound files will not be changed.")
+                    .setPositiveButton("Restore", (dialog, which) ->
+                            startAllKitsBackup(backupUri, true))
+                    .setNegativeButton("Cancel", null)
+                    .show();
             return;
         }
         if (this.themeCustomizer != null
