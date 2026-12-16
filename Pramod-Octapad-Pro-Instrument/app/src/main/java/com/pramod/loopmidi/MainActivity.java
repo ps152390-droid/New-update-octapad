@@ -346,7 +346,11 @@ public class MainActivity extends Activity {
     private final ArrayList<InstrumentSound> customInstrumentSounds = new ArrayList<>();
     private final java.util.Map<String, ArrayList<InstrumentSound>> spd20InstrumentSeries =
             new java.util.LinkedHashMap<>();
+    private final ArrayList<Runnable> spd20DatabaseLoadCallbacks = new ArrayList<>();
     private boolean spd20DatabaseLoading;
+    private boolean isSelectingInstrument;
+    private AlertDialog instrumentSoundDialog;
+    private int instrumentPickerTargetPad;
     private boolean editMode = false;
     private boolean themeMode = false;
     private int kitIndex  = 1;   // Shared active kit number for both banks
@@ -2642,11 +2646,7 @@ public class MainActivity extends Activity {
                 ? null : (TextView) findViewById(kitNumberViewId);
         this.txtSelectedPad = (TextView) findViewById(R.id.txtSelectedPad);
         this.txtKitTelemetry = (TextView) findViewById(R.id.txtKitTelemetry);
-        this.txtKitTelemetry.setOnClickListener(v -> {
-            if (activeParameterMode != PARAMETER_INSTRUMENT
-                    || getSelectedPadDecayEnabled() || getSelectedPadDelayEnabled()) return;
-            showSelectedInstrumentSoundList();
-        });
+        bindInstrumentSoundSelectionListener();
         this.txtMidiStatus = (TextView) findViewById(R.id.txtMidiStatus);
         this.txtMidiStatus.setText("MIDI status: disconnected");
         this.btnEditMode = (Button) findViewById(R.id.btnEditMode);
@@ -3793,6 +3793,7 @@ public class MainActivity extends Activity {
             onLoaded.run();
             return;
         }
+        spd20DatabaseLoadCallbacks.add(onLoaded);
         if (spd20DatabaseLoading) return;
         spd20DatabaseLoading = true;
         android.app.ProgressDialog progress = android.app.ProgressDialog.show(
@@ -3815,12 +3816,16 @@ public class MainActivity extends Activity {
                     spd20DatabaseLoading = false;
                     progress.dismiss();
                     updateKitTelemetry();
-                    onLoaded.run();
+                    ArrayList<Runnable> callbacks =
+                            new ArrayList<>(spd20DatabaseLoadCallbacks);
+                    spd20DatabaseLoadCallbacks.clear();
+                    for (Runnable callback : callbacks) callback.run();
                 });
             } catch (IOException error) {
                 Log.e(TAG, "Could not load the bundled SPD-20 instrument database", error);
                 runOnUiThread(() -> {
                     spd20DatabaseLoading = false;
+                    spd20DatabaseLoadCallbacks.clear();
                     progress.dismiss();
                     Toast.makeText(this, "SPD-20 database could not be loaded",
                             Toast.LENGTH_LONG).show();
@@ -3830,6 +3835,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInstrumentSeriesMenu() {
+        int targetPad = Math.max(0, Math.min(PAD_COUNT - 1, selectedPad));
         ArrayList<String> series = new ArrayList<>();
         series.add(SPD20_ALL_SERIES);
         series.addAll(spd20InstrumentSeries.keySet());
@@ -3847,14 +3853,14 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Choose instrument series")
                 .setItems(labels, (dialog, which) -> {
-                    if (which == 0) launchInstrumentSeriesPicker();
-                    else selectInstrumentSeries(series.get(which - 1));
+                    if (which == 0) launchInstrumentSeriesPicker(targetPad);
+                    else selectInstrumentSeries(series.get(which - 1), targetPad);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void selectInstrumentSeries(String series) {
+    private void selectInstrumentSeries(String series, int targetPad) {
         selectedInstrumentSeries = series;
         prefs.edit().putString("instrument_series", series).apply();
         updateKitTelemetry();
@@ -3863,7 +3869,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "No sounds in this instrument series", Toast.LENGTH_SHORT).show();
             return;
         }
-        applyInstrumentSound(activePadFocus, sounds.get(0));
+        applyInstrumentSound(targetPad, sounds.get(0));
     }
 
     private void showParameterModeDialog() {
@@ -3879,6 +3885,10 @@ public class MainActivity extends Activity {
     }
 
     private void showInstrumentDatabase() {
+        showInstrumentDatabase(Math.max(0, Math.min(PAD_COUNT - 1, selectedPad)));
+    }
+
+    private void showInstrumentDatabase(int targetPad) {
         ArrayList<String> series = new ArrayList<>();
         for (String builtIn : BUILT_IN_INSTRUMENT_SERIES) series.add(builtIn);
         if (!customInstrumentSounds.isEmpty()) series.add("Imported");
@@ -3887,28 +3897,34 @@ public class MainActivity extends Activity {
             labels[i] = series.get(i).toUpperCase(java.util.Locale.US);
         }
         new AlertDialog.Builder(this)
-                .setTitle("Instrument database — PAD " + (activePadFocus + 1))
+                .setTitle("Instrument database — PAD " + (targetPad + 1))
                 .setItems(labels, (dialog, which) -> {
-                    selectInstrumentSeries(series.get(which));
-                    showInstrumentSoundList(selectedInstrumentSeries);
+                    String selectedSeries = series.get(which);
+                    selectInstrumentSeries(selectedSeries, targetPad);
+                    showInstrumentSoundList(targetPad, selectedSeries);
                 })
-                .setNeutralButton("Import WAV series", (dialog, which) -> launchInstrumentSeriesPicker())
+                .setNeutralButton("Import WAV series",
+                        (dialog, which) -> launchInstrumentSeriesPicker(targetPad))
                 .setNegativeButton("Close", null)
                 .show();
     }
 
-    private void showSelectedInstrumentSoundList() {
-        if ("Imported".equals(selectedInstrumentSeries)
+    private void showSelectedInstrumentSoundList(int targetPad) {
+        String series = selectedInstrumentSeries;
+        if ("Imported".equals(series)
                 || java.util.Arrays.asList(BUILT_IN_INSTRUMENT_SERIES)
-                        .contains(selectedInstrumentSeries)) {
-            showInstrumentSoundList(selectedInstrumentSeries);
+                        .contains(series)) {
+            showInstrumentSoundList(targetPad, series);
         } else {
             ensureSPD20DatabaseLoaded(() ->
-                    showInstrumentSoundList(selectedInstrumentSeries));
+                    showInstrumentSoundList(targetPad, series));
         }
     }
 
-    private void showInstrumentSoundList(String series) {
+    private void showInstrumentSoundList(int targetPad, String series) {
+        if (targetPad < 0 || targetPad >= PAD_COUNT) return;
+        if (isSelectingInstrument && instrumentSoundDialog != null
+                && instrumentSoundDialog.isShowing()) return;
         ArrayList<InstrumentSound> sounds = getInstrumentSounds(series);
         if (sounds.isEmpty()) {
             Toast.makeText(this, "No WAV sounds found in " + series, Toast.LENGTH_LONG).show();
@@ -3917,15 +3933,24 @@ public class MainActivity extends Activity {
         String[] labels = new String[sounds.size() + 1];
         labels[0] = "MUTE (0)";
         for (int i = 0; i < sounds.size(); i++) labels[i + 1] = sounds.get(i).name;
-        new AlertDialog.Builder(this)
+        AlertDialog soundDialog = new AlertDialog.Builder(this)
                 .setTitle(series.toUpperCase(java.util.Locale.US) + " — choose sound")
-                .setItems(labels, (dialog, which) ->
+                .setItems(labels, (clickedDialog, which) ->
                         {
-                            if (which == 0) muteInstrumentSound(activePadFocus);
-                            else applyInstrumentSound(activePadFocus, sounds.get(which - 1));
+                            if (which == 0) muteInstrumentSound(targetPad);
+                            else applyInstrumentSound(targetPad, sounds.get(which - 1));
                         })
-                .setNegativeButton("Back", (dialog, which) -> showInstrumentDatabase())
-                .show();
+                .setNegativeButton("Back", (clickedDialog, which) ->
+                        showInstrumentDatabase(targetPad))
+                .create();
+        isSelectingInstrument = true;
+        instrumentSoundDialog = soundDialog;
+        soundDialog.setOnDismissListener(dismissed -> {
+            if (instrumentSoundDialog == dismissed) instrumentSoundDialog = null;
+            isSelectingInstrument = false;
+            updateKitTelemetry();
+        });
+        soundDialog.show();
     }
 
     private ArrayList<InstrumentSound> getInstrumentSounds(String series) {
@@ -3956,8 +3981,20 @@ public class MainActivity extends Activity {
         return sounds;
     }
 
+    private void bindInstrumentSoundSelectionListener() {
+        if (txtKitTelemetry == null) return;
+        txtKitTelemetry.setOnClickListener(v -> {
+            if (activeParameterMode != PARAMETER_INSTRUMENT
+                    || getSelectedPadDecayEnabled() || getSelectedPadDelayEnabled()) return;
+            int targetPad = Math.max(0, Math.min(PAD_COUNT - 1, selectedPad));
+            activePadFocus = targetPad;
+            showSelectedInstrumentSoundList(targetPad);
+        });
+    }
+
     private void updateKitTelemetry() {
         if (txtKitTelemetry == null) return;
+        bindInstrumentSoundSelectionListener();
         int pad = Math.max(0, Math.min(PAD_COUNT - 1, activePadFocus));
         boolean bankB = bankMode == BANK_B;
         if (activeParameterMode == PARAMETER_INSTRUMENT
@@ -4089,6 +4126,11 @@ public class MainActivity extends Activity {
     }
 
     private void launchInstrumentSeriesPicker() {
+        launchInstrumentSeriesPicker(Math.max(0, Math.min(PAD_COUNT - 1, selectedPad)));
+    }
+
+    private void launchInstrumentSeriesPicker(int targetPad) {
+        instrumentPickerTargetPad = targetPad;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -4154,8 +4196,10 @@ public class MainActivity extends Activity {
         editor.putStringSet("instrument_custom_uris", uriTexts)
                 .putString("instrument_series", "Imported").apply();
         loadCustomInstrumentSounds();
-        selectInstrumentSeries("Imported");
-        showInstrumentSoundList(selectedInstrumentSeries);
+        int targetPad = Math.max(0,
+                Math.min(PAD_COUNT - 1, instrumentPickerTargetPad));
+        selectInstrumentSeries("Imported", targetPad);
+        showInstrumentSoundList(targetPad, selectedInstrumentSeries);
     }
 
     private void applyInstrumentSound(int pad, InstrumentSound sound) {
