@@ -250,7 +250,7 @@
         <LinearLayout
             android:id="@+id/topPanelDetails"
             android:layout_width="match_parent"
-            android:layout_height="81dp"
+            android:layout_height="54dp"
             android:orientation="vertical">
 
             <LinearLayout
@@ -313,13 +313,6 @@
                 <Button android:id="@+id/btnLoadKit" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="LOAD" />
                 <Button android:id="@+id/btnVelocity" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="VEL OFF" />
                 <Button android:id="@+id/btnMidiMap" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="MAP OFF" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="27dp"
-                android:orientation="horizontal">
-
                 <Button android:id="@id/btnModeKit" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="KIT CHANGE" />
                 <Button android:id="@id/btnModePitch" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="PITCH" />
                 <Button android:id="@id/btnModeVolume" style="@style/ProPanelButton" android:layout_width="0dp" android:layout_weight="1" android:text="VOLUME" />
