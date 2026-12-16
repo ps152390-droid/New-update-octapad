@@ -274,6 +274,7 @@ public:
     std::atomic<float> gEqLowDB{0.f};
     std::atomic<float> gEqMidDB{0.f};
     std::atomic<float> gEqHighDB{0.f};
+    std::atomic<float> gMasterGain{1.f};
 
     // ── Loop voices: Sonic (speed/WSOLA) + engine ring resampler (pitch) ────
     // ARCHITECTURE (gives INDEPENDENT speed and pitch, both click-free):
@@ -721,6 +722,13 @@ public:
             }
         }
 
+        // Master gain is applied before the output saturator so boosts retain
+        // the engine's existing soft-clipping protection.
+        const float masterGain = gMasterGain.load(std::memory_order_relaxed);
+        if (masterGain != 1.f) {
+            for (int i = 0; i < numFrames * nCh; i++) out[i] *= masterGain;
+        }
+
         // Soft saturation (tanh) applied to the full output buffer.
         {
             int outSamples = numFrames * nCh;
@@ -748,7 +756,6 @@ public:
                 out[i * 2 + 1] = biquadProcess(gEqLowC,  gEqLowSR,  biquadProcess(gEqMidC,  gEqMidSR,  biquadProcess(gEqHighC, gEqHighSR, out[i * 2 + 1])));
             }
         }
-
         // ── Internal/system-audio recording tap ─────────────────────────────
         // Captures a mono downmix (L+R)/2 so the existing mono WAV writer
         // and track-length accounting remain correct regardless of stream channels.
@@ -1611,6 +1618,16 @@ Java_com_pramod_loopmidi_AudioEngine_nativeSetGlobalEQ(
     e->gEqMidDB.store((float)midDB,  std::memory_order_relaxed);
     e->gEqHighDB.store((float)highDB, std::memory_order_relaxed);
     e->gEqDirty = true;
+}
+
+JNIEXPORT void JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeSetMasterGain(
+        JNIEnv* env, jobject obj, jfloat linearGain) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    if (!e) return;
+    e->gMasterGain.store(
+            std::max(0.f, std::min(4.f, (float)linearGain)),
+            std::memory_order_relaxed);
 }
 
 // ── Internal/system-audio recording (post-mix tap of the engine's own output) ──

@@ -290,6 +290,7 @@ public class MainActivity extends Activity {
     private SeekBar seekVolume;
     private SeekBar seekMasterVolume;
     private SeekBar seekMasterPitch;
+    private SeekBar seekMasterGain;
     private TextView txtAttackValue;
     private TextView txtChokeGroupValue;
     private TextView txtDelayLevelValue;
@@ -301,6 +302,7 @@ public class MainActivity extends Activity {
     private TextView txtKitNumber;
     private TextView txtMasterPitchValue;
     private TextView txtMasterVolumeValue;
+    private TextView txtMasterGainValue;
     private TextView txtMidiStatus;
     private TextView txtPitchValue;
     private TextView txtReleaseValue;
@@ -334,6 +336,8 @@ public class MainActivity extends Activity {
     // Global drum-pad master pitch — applies on top of per-pad pitch (0.1–2.0x).
     // Controllable via MIDI CC (pitch knob) and UI slider.
     private float drumMasterPitch = 1.0f;
+    private float drumMasterGainDb;
+    private CheckBox chkGlobalEq;
     private int selectedPad = 0;
     private volatile int activePadFocus = 0;
     private int activeParameterMode = PARAMETER_KIT;
@@ -456,6 +460,7 @@ public class MainActivity extends Activity {
         this.drumMasterVolume = this.prefs.getFloat("loop_master_volume", 1.0f);
         // Restore the master pitch — independent from LoopsActivity's loop pitch.
         this.drumMasterPitch = this.prefs.getFloat("drum_master_pitch", 1.0f);
+        this.drumMasterGainDb = this.prefs.getFloat("drum_master_gain_db", 0.0f);
         // Move the M-VOL / M-PITCH sliders to match (CC knob turns move them too).
         if (this.seekMasterVolume != null) {
             this.seekMasterVolume.setProgress((int) (this.drumMasterVolume * 100.0f));
@@ -463,6 +468,9 @@ public class MainActivity extends Activity {
 
         if (this.seekMasterPitch != null) {
             this.seekMasterPitch.setProgress((int) (this.drumMasterPitch * 100.0f));
+        }
+        if (this.seekMasterGain != null) {
+            this.seekMasterGain.setProgress(Math.round((this.drumMasterGainDb + 24f) * 2f));
         }
 
         // ── Force-restore the SAVED kit index on every foreground ──────────────
@@ -514,6 +522,7 @@ public class MainActivity extends Activity {
                 loadKitFromMemory(this.kitIndex);
             }
         }
+        applyMasterGainToAudioEngine();
     }
 
     public void onStopLoopClick(View view) {
@@ -2769,6 +2778,7 @@ public class MainActivity extends Activity {
         this.seekPitch = (SeekBar) findViewById(R.id.seekPitch);
         this.seekMasterVolume = (SeekBar) findViewById(R.id.seekMasterVolume);
         this.seekMasterPitch = (SeekBar) findViewById(R.id.seekMasterPitch);
+        this.seekMasterGain = (SeekBar) findViewById(R.id.seekMasterGain);
         this.seekDelayTime = (SeekBar) findViewById(R.id.seekDelayTime);
         this.seekDelayLevel = (SeekBar) findViewById(R.id.seekDelayLevel);
         this.seekEqHigh = (SeekBar) findViewById(R.id.seekEqHigh);
@@ -2786,6 +2796,7 @@ public class MainActivity extends Activity {
         this.txtEqLowValue = (TextView) findViewById(R.id.txtEqLowValue);
         this.txtMasterVolumeValue = (TextView) findViewById(R.id.txtMasterVolumeValue);
         this.txtMasterPitchValue = (TextView) findViewById(R.id.txtMasterPitchValue);
+        this.txtMasterGainValue = (TextView) findViewById(R.id.txtMasterGainValue);
         this.txtChokeGroupValue = (TextView) findViewById(R.id.txtChokeGroupValue);
         this.txtAttackValue = (TextView) findViewById(R.id.txtAttackValue);
         this.txtReleaseValue = (TextView) findViewById(R.id.txtReleaseValue);
@@ -2825,6 +2836,10 @@ public class MainActivity extends Activity {
 
         this.chkDelay = (CheckBox) findViewById(R.id.chkDelay);
         this.chkDecay = (CheckBox) findViewById(R.id.chkDecay);
+        this.chkGlobalEq = (CheckBox) findViewById(R.id.chkGlobalEq);
+        this.chkGlobalEq.setChecked(this.prefs.getBoolean("global_eq_edit_scope", false));
+        this.chkGlobalEq.setOnCheckedChangeListener((button, checked) ->
+                this.prefs.edit().putBoolean("global_eq_edit_scope", checked).apply());
         AudioEngine audioEngine = new AudioEngine(this);
         this.audioEngine = audioEngine;
         audioEngine.start();
@@ -3078,12 +3093,16 @@ public class MainActivity extends Activity {
         // master volume so a hardware knob heard on one screen carries to the other.
         this.drumMasterVolume = this.prefs.getFloat("loop_master_volume", 1.0f);
         this.drumMasterPitch = this.prefs.getFloat("drum_master_pitch", 1.0f);
+        this.drumMasterGainDb = this.prefs.getFloat("drum_master_gain_db", 0.0f);
         // Seed M-VOL / M-PITCH slider positions (listeners attach later in initSeekBars).
         if (this.seekMasterVolume != null) {
             this.seekMasterVolume.setProgress((int) (this.drumMasterVolume * 100.0f));
         }
         if (this.seekMasterPitch != null) {
             this.seekMasterPitch.setProgress((int) (this.drumMasterPitch * 100.0f));
+        }
+        if (this.seekMasterGain != null) {
+            this.seekMasterGain.setProgress(Math.round((this.drumMasterGainDb + 24f) * 2f));
         }
     }
 
@@ -3107,6 +3126,45 @@ public class MainActivity extends Activity {
         int max = Math.max(1, seekBar.getMax());
         int percent = Math.round((seekBar.getProgress() * 100f) / max);
         valueView.setText(percent + "%");
+    }
+
+    private void updateMasterGainValue() {
+        if (txtMasterGainValue != null) {
+            txtMasterGainValue.setText(String.format(
+                    java.util.Locale.US, "%.1f dB", drumMasterGainDb));
+        }
+    }
+
+    private void applyMasterGainToAudioEngine() {
+        if (audioEngine != null) audioEngine.setMasterGainDb(drumMasterGainDb);
+    }
+
+    private void applyEqValue(int band, float value) {
+        float[] eqA;
+        float[] eqB;
+        if (band == 0) {
+            eqA = padEqHigh;
+            eqB = padEqHighB;
+        } else if (band == 1) {
+            eqA = padEqMid;
+            eqB = padEqMidB;
+        } else {
+            eqA = padEqLow;
+            eqB = padEqLowB;
+        }
+
+        if (chkGlobalEq != null && chkGlobalEq.isChecked()) {
+            for (int pad = 0; pad < PAD_COUNT; pad++) {
+                eqA[pad] = value;
+                eqB[pad] = value;
+            }
+        } else if (bankMode == BANK_B) {
+            eqB[selectedPad] = value;
+        } else {
+            eqA[selectedPad] = value;
+            if (bankMode == LAYER_AB) eqB[selectedPad] = value;
+        }
+        saveKitToMemory(kitIndex);
     }
 
     private void updateTimeValue(SeekBar seekBar, TextView valueView) {
@@ -3171,6 +3229,7 @@ public class MainActivity extends Activity {
         updatePitchValue(this.seekPitch, this.txtPitchValue);
         updateSeekBarPercentageValue(this.seekMasterVolume, this.txtMasterVolumeValue);
         updateSeekBarPercentageValue(this.seekMasterPitch, this.txtMasterPitchValue);
+        updateMasterGainValue();
         updateSeekBarPercentageValue(this.seekAttack, this.txtAttackValue);
         updateTimeValue(this.seekRelease, this.txtReleaseValue);
         updateTimeValue(this.seekDelayTime, this.txtDelayTimeValue);
@@ -4427,6 +4486,21 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s) {
             }
         });
+        this.seekMasterGain.setMax(72);
+        this.seekMasterGain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                drumMasterGainDb = (progress / 2f) - 24f;
+                updateMasterGainValue();
+                applyMasterGainToAudioEngine();
+                if (fromUser) {
+                    prefs.edit().putFloat("drum_master_gain_db", drumMasterGainDb).apply();
+                }
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
         this.seekAttack.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -4525,18 +4599,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateSeekBarPercentageValue(seekBar, MainActivity.this.txtEqHighValue);
                 if (fromUser) {
-                    // ── Bank-aware EQ High ─────────────────────────────────
-                    // LAYER_AB → both banks update together.
-                    if (MainActivity.this.bankMode == BANK_B) {
-                        MainActivity.this.padEqHighB[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                    } else {
-                        MainActivity.this.padEqHigh[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                        if (MainActivity.this.bankMode == LAYER_AB) {
-                            MainActivity.this.padEqHighB[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                        }
-                    }
-                    MainActivity mainActivity = MainActivity.this;
-                    mainActivity.saveKitToMemory(mainActivity.kitIndex);
+                    MainActivity.this.applyEqValue(0, (progress - 100) * 0.15f);
                 }
             }
 
@@ -4553,18 +4616,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateSeekBarPercentageValue(seekBar, MainActivity.this.txtEqMidValue);
                 if (fromUser) {
-                    // ── Bank-aware EQ Mid ──────────────────────────────────
-                    // LAYER_AB → both banks update together.
-                    if (MainActivity.this.bankMode == BANK_B) {
-                        MainActivity.this.padEqMidB[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                    } else {
-                        MainActivity.this.padEqMid[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                        if (MainActivity.this.bankMode == LAYER_AB) {
-                            MainActivity.this.padEqMidB[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                        }
-                    }
-                    MainActivity mainActivity = MainActivity.this;
-                    mainActivity.saveKitToMemory(mainActivity.kitIndex);
+                    MainActivity.this.applyEqValue(1, (progress - 100) * 0.15f);
                 }
             }
 
@@ -4581,18 +4633,7 @@ public class MainActivity extends Activity {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateSeekBarPercentageValue(seekBar, MainActivity.this.txtEqLowValue);
                 if (fromUser) {
-                    // ── Bank-aware EQ Low ──────────────────────────────────
-                    // LAYER_AB → both banks update together.
-                    if (MainActivity.this.bankMode == BANK_B) {
-                        MainActivity.this.padEqLowB[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                    } else {
-                        MainActivity.this.padEqLow[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                        if (MainActivity.this.bankMode == LAYER_AB) {
-                            MainActivity.this.padEqLowB[MainActivity.this.selectedPad] = (progress - 100) * 0.15f;
-                        }
-                    }
-                    MainActivity mainActivity = MainActivity.this;
-                    mainActivity.saveKitToMemory(mainActivity.kitIndex);
+                    MainActivity.this.applyEqValue(2, (progress - 100) * 0.15f);
                 }
             }
 
@@ -6149,7 +6190,8 @@ public class MainActivity extends Activity {
                 || "kit_index_B".equals(key)
                 || "bank_mode".equals(key)
                 || "loop_master_volume".equals(key)
-                || "drum_master_pitch".equals(key);
+                || "drum_master_pitch".equals(key)
+                || "drum_master_gain_db".equals(key);
     }
 
     private boolean isBackupSoundUriKey(String key) {
@@ -6223,6 +6265,7 @@ public class MainActivity extends Activity {
         bankMode = prefs.getInt("bank_mode", BANK_A);
         drumMasterVolume = prefs.getFloat("loop_master_volume", 1.0f);
         drumMasterPitch = prefs.getFloat("drum_master_pitch", 1.0f);
+        drumMasterGainDb = prefs.getFloat("drum_master_gain_db", 0.0f);
         updateBankToggleButton();
         if (seekMasterVolume != null) {
             seekMasterVolume.setProgress((int) (drumMasterVolume * 100.0f));
@@ -6230,6 +6273,10 @@ public class MainActivity extends Activity {
         if (seekMasterPitch != null) {
             seekMasterPitch.setProgress((int) (drumMasterPitch * 100.0f));
         }
+        if (seekMasterGain != null) {
+            seekMasterGain.setProgress(Math.round((drumMasterGainDb + 24f) * 2f));
+        }
+        applyMasterGainToAudioEngine();
         loadKitFromMemory(kitIndex);
     }
 

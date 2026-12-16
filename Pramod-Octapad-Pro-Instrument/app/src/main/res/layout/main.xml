@@ -47,6 +47,7 @@
             </LinearLayout>
         </LinearLayout>
         <View android:background="#ff444444" android:layout_width="1dp" android:layout_height="match_parent" android:layout_margin="4dp"/>
+        <CheckBox android:id="@+id/chkGlobalEq" android:layout_width="wrap_content" android:layout_height="wrap_content" android:buttonTint="#FF48A9C5" android:text="GLOBAL" android:textColor="#ffffffff" android:textSize="8sp"/>
         <LinearLayout android:gravity="center" android:orientation="vertical" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
             <TextView android:textSize="9sp" android:textStyle="bold" android:textColor="#ffffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="HI-EQ"/>
             <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
@@ -110,6 +111,9 @@
             <SeekBar android:id="@+id/seekMasterPitch" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="4dp" android:layout_marginRight="4dp" android:max="200"/>
             <Button android:id="@id/btnMasterPitchPlus" android:layout_width="24dp" android:layout_height="28dp" android:background="@drawable/toggle_pro_off" android:contentDescription="Increase master pitch" android:onClick="onMasterPitchPlus" android:text="+" android:textColor="#ffffffff" android:textSize="14sp"/>
             <TextView android:id="@+id/txtMasterPitchValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#FF83F4FF" android:textSize="8sp" android:textStyle="bold"/>
+            <TextView android:textSize="9sp" android:textStyle="bold" android:textColor="#ff00ff00" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="4dp" android:text="M-GAIN"/>
+            <SeekBar android:id="@+id/seekMasterGain" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="4dp" android:layout_marginRight="2dp" android:max="72" android:progress="48" android:progressTint="#FF48A9C5" android:thumbTint="#FF83F4FF"/>
+            <TextView android:id="@+id/txtMasterGainValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0.0 dB" android:textColor="#FF83F4FF" android:textSize="8sp" android:textStyle="bold"/>
         </LinearLayout>
     </LinearLayout>
     <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:id="@+id/titleBar" android:background="@drawable/panel_pro" android:padding="6dp" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="4dp">
