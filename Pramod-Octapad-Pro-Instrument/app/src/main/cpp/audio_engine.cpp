@@ -888,10 +888,13 @@ public:
         switch (c.type) {
 
         case CMD_PLAY: {
-            // Choke: stop voices in same choke group (drum voices only)
+            // Choke matching groups on different physical pads only. Bank A
+            // (0-7) and Bank B (8-15) share physical pad IDs by modulo 8.
             if (c.chokeGroup > 0) {
                 for (auto& v : voices)
-                    if (v.active.load() && v.chokeGroup == c.chokeGroup && !v.isLoop)
+                    if (v.active.load() && v.chokeGroup == c.chokeGroup && !v.isLoop
+                            && v.padIndex % (MAX_PADS / 2)
+                            != c.padIdx % (MAX_PADS / 2))
                         v.active.store(false, std::memory_order_relaxed);
             }
 
