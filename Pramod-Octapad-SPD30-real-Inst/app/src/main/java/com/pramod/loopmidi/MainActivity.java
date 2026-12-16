@@ -2683,7 +2683,7 @@ public class MainActivity extends Activity {
         this.chkDecay = (CheckBox) findViewById(R.id.chkDecay);
         this.chkGlobalEq = (CheckBox) findViewById(R.id.chkGlobalEq);
         this.chkGlobalEq.setChecked(this.prefs.getBoolean("global_eq_edit_scope", false));
-        this.chkGlobalEq.setOnCheckedChangeListener((button, checked) ->
+        this.chkGlobalEq.setOnCheckedChangeListener((checkBoxView, checked) ->
                 this.prefs.edit().putBoolean("global_eq_edit_scope", checked).apply());
         AudioEngine audioEngine = new AudioEngine(this);
         this.audioEngine = audioEngine;
