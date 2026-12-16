@@ -492,8 +492,6 @@
                 android:orientation="horizontal">
                 <Button android:id="@+id/btnDelayMode" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="DLY" />
                 <Button android:id="@+id/btnModeKit" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="10sp" android:text="KIT" />
-                <Button android:id="@+id/btnMidiMap" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="9sp" android:text="MAP OFF" />
-                <Button android:id="@+id/btnMidiConnect" style="@style/SpdControlButton" android:layout_height="36dp" android:textSize="9sp" android:text="MIDI OFF" />
             </LinearLayout>
             <LinearLayout
                 android:layout_width="match_parent"
@@ -554,6 +552,15 @@
 
                 <Button android:id="@+id/btnLoadKit" style="@style/SpdControlButton" android:text="LOAD KIT" />
                 <Button android:id="@+id/btnVelocity" style="@style/SpdControlButton" android:text="VEL OFF" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button android:id="@+id/btnMidiMap" style="@style/SpdControlButton" android:text="MAP OFF" />
+                <Button android:id="@+id/btnMidiConnect" style="@style/SpdControlButton" android:text="MIDI OFF" />
             </LinearLayout>
 
             <TextView
@@ -701,26 +708,22 @@
                     <SeekBar android:id="@+id/seekChokeGroup" style="@style/SpdSlider" android:layout_width="0dp" android:layout_weight="1" android:max="4" />
                     <TextView android:id="@+id/txtChokeGroupValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:text="0%" android:textColor="#ff1fd0ff" android:textSize="9sp" android:textStyle="bold" />
                 </LinearLayout>
-                <LinearLayout android:layout_width="match_parent" android:layout_height="58dp" android:gravity="center_vertical" android:orientation="horizontal">
-                    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MASTER VOL" android:textColor="#ffffffff" android:textSize="8sp" android:textStyle="bold" />
-                        <SeekBar android:id="@+id/seekMasterVolume" style="@style/SpdSlider" android:layout_width="match_parent" android:layout_height="24dp" android:max="100" />
-                        <TextView android:id="@+id/txtMasterVolumeValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#ff1fd0ff" android:textSize="8sp" android:textStyle="bold" />
-                    </LinearLayout>
-                    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MASTER PITCH" android:textColor="#ffffffff" android:textSize="8sp" android:textStyle="bold" />
-                        <LinearLayout android:layout_width="match_parent" android:layout_height="24dp" android:gravity="center_vertical" android:orientation="horizontal">
-                            <Button android:id="@+id/btnMasterPitchMinus" android:layout_width="24dp" android:layout_height="24dp" android:background="@drawable/btn_3d_dark" android:contentDescription="Decrease master pitch" android:onClick="onMasterPitchMinus" android:text="-" android:textColor="#ffffffff" android:textSize="13sp" />
-                            <SeekBar android:id="@+id/seekMasterPitch" style="@style/SpdSlider" android:layout_width="0dp" android:layout_height="24dp" android:layout_weight="1" android:max="200" />
-                            <Button android:id="@+id/btnMasterPitchPlus" android:layout_width="24dp" android:layout_height="24dp" android:background="@drawable/btn_3d_dark" android:contentDescription="Increase master pitch" android:onClick="onMasterPitchPlus" android:text="+" android:textColor="#ffffffff" android:textSize="13sp" />
-                        </LinearLayout>
-                        <TextView android:id="@+id/txtMasterPitchValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#ff1fd0ff" android:textSize="8sp" android:textStyle="bold" />
-                    </LinearLayout>
-                    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MASTER GAIN" android:textColor="#ffffffff" android:textSize="8sp" android:textStyle="bold" />
-                        <SeekBar android:id="@+id/seekMasterGain" style="@style/SpdSlider" android:layout_width="match_parent" android:layout_height="24dp" android:max="72" android:progress="48" />
-                        <TextView android:id="@+id/txtMasterGainValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0.0 dB" android:textColor="#ff1fd0ff" android:textSize="8sp" android:textStyle="bold" />
-                    </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="32dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView style="@style/SpdSliderLabel" android:text="Master volume" />
+                    <SeekBar android:id="@+id/seekMasterVolume" style="@style/SpdSlider" android:layout_width="0dp" android:layout_weight="1" android:max="100" />
+                    <TextView android:id="@+id/txtMasterVolumeValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:text="0%" android:textColor="#ff1fd0ff" android:textSize="9sp" android:textStyle="bold" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="32dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView style="@style/SpdSliderLabel" android:text="Master pitch" />
+                    <Button android:id="@+id/btnMasterPitchMinus" android:layout_width="28dp" android:layout_height="28dp" android:background="@drawable/btn_3d_dark" android:contentDescription="Decrease master pitch" android:onClick="onMasterPitchMinus" android:text="-" android:textColor="#ffffffff" android:textSize="16sp" />
+                    <SeekBar android:id="@+id/seekMasterPitch" style="@style/SpdSlider" android:layout_width="0dp" android:layout_weight="1" android:max="200" />
+                    <Button android:id="@+id/btnMasterPitchPlus" android:layout_width="28dp" android:layout_height="28dp" android:background="@drawable/btn_3d_dark" android:contentDescription="Increase master pitch" android:onClick="onMasterPitchPlus" android:text="+" android:textColor="#ffffffff" android:textSize="16sp" />
+                    <TextView android:id="@+id/txtMasterPitchValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:text="0%" android:textColor="#ff1fd0ff" android:textSize="9sp" android:textStyle="bold" />
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="32dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView style="@style/SpdSliderLabel" android:text="Master gain (dB)" />
+                    <SeekBar android:id="@+id/seekMasterGain" style="@style/SpdSlider" android:layout_width="0dp" android:layout_weight="1" android:max="72" android:progress="48" />
+                    <TextView android:id="@+id/txtMasterGainValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:text="0.0 dB" android:textColor="#ff1fd0ff" android:textSize="9sp" android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
