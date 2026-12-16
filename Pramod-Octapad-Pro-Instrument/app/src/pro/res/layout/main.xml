@@ -250,7 +250,7 @@
         <LinearLayout
             android:id="@+id/topPanelDetails"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="81dp"
             android:orientation="vertical">
 
             <LinearLayout
