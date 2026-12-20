@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private static final int PARAMETER_EFFECT_DELAY = 1;
     private static final int PARAMETER_EFFECT_DECAY = 2;
     private static final String SPD20_ALL_SERIES = "All";
+    private static final String SPD20_PRO_ALL_SERIES = "SPD20_PRO_ALL";
     private static final String PREF_NAME = "OctapadSettings";
     private static final int REQ_IMPORT_INSTRUMENT_SERIES = 5010;
     private static final int REQ_LIST_FOLDER = 2003;
@@ -3966,7 +3967,10 @@ public class MainActivity extends Activity {
         int targetPad = Math.max(0, Math.min(PAD_COUNT - 1, selectedPad));
         ArrayList<String> series = new ArrayList<>();
         series.add(SPD20_ALL_SERIES);
-        series.addAll(spd20InstrumentSeries.keySet());
+        series.add(SPD20_PRO_ALL_SERIES);
+        for (String key : spd20InstrumentSeries.keySet()) {
+            if (!key.startsWith("SPD20_PRO_")) series.add(key);
+        }
         for (String builtIn : BUILT_IN_INSTRUMENT_SERIES) {
             if (!series.contains(builtIn)) series.add(builtIn);
         }
@@ -3976,7 +3980,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < series.size(); i++) {
             labels[i + 1] = SPD20_ALL_SERIES.equals(series.get(i))
                     ? "Roland SPD-20 Wav Ton All Series (704 sounds)"
-                    : series.get(i).toUpperCase(java.util.Locale.US);
+                    : SPD20_PRO_ALL_SERIES.equals(series.get(i))
+                            ? "SPD-20 PRO ALL SERIES (990 sounds)"
+                            : series.get(i).toUpperCase(java.util.Locale.US);
         }
         new AlertDialog.Builder(this)
                 .setTitle("Choose instrument series")
@@ -4087,8 +4093,17 @@ public class MainActivity extends Activity {
         }
         if (SPD20_ALL_SERIES.equals(series)) {
             ArrayList<InstrumentSound> all = new ArrayList<>();
-            for (ArrayList<InstrumentSound> sounds : spd20InstrumentSeries.values()) {
-                all.addAll(sounds);
+            for (java.util.Map.Entry<String, ArrayList<InstrumentSound>> entry
+                    : spd20InstrumentSeries.entrySet()) {
+                if (!entry.getKey().startsWith("SPD20_PRO_")) all.addAll(entry.getValue());
+            }
+            return all;
+        }
+        if (SPD20_PRO_ALL_SERIES.equals(series)) {
+            ArrayList<InstrumentSound> all = new ArrayList<>();
+            for (java.util.Map.Entry<String, ArrayList<InstrumentSound>> entry
+                    : spd20InstrumentSeries.entrySet()) {
+                if (entry.getKey().startsWith("SPD20_PRO_")) all.addAll(entry.getValue());
             }
             return all;
         }

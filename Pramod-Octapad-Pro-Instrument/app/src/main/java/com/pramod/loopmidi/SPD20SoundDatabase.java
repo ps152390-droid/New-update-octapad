@@ -19,9 +19,14 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 final class SPD20SoundDatabase {
-    private static final String ASSET_NAME = "spd20-instrument-series.zip";
-    private static final String DATABASE_VERSION = "4";
-    private static final long MAX_EXTRACTED_BYTES = 100L * 1024L * 1024L;
+    private static final String[] ASSET_NAMES = {
+            "spd20-instrument-series.zip",
+            "spd20-pro-part1.zip",
+            "spd20-pro-part2.zip",
+            "spd20-pro-part3.zip"
+    };
+    private static final String DATABASE_VERSION = "6";
+    private static final long MAX_EXTRACTED_BYTES = 500L * 1024L * 1024L;
 
     private SPD20SoundDatabase() {}
 
@@ -42,27 +47,30 @@ final class SPD20SoundDatabase {
 
         long extractedBytes = 0;
         int wavCount = 0;
-        try (InputStream asset = new BufferedInputStream(context.getAssets().open(ASSET_NAME));
-             ZipInputStream zip = new ZipInputStream(asset)) {
-            ZipEntry entry;
-            byte[] buffer = new byte[16384];
-            while ((entry = zip.getNextEntry()) != null) {
-                if (entry.isDirectory()) {
-                    zip.closeEntry();
-                    continue;
-                }
-                String[] parts = entry.getName().split("/");
-                if (parts.length != 3 || !parts[2].toLowerCase(Locale.US).endsWith(".wav")
-                        || !isSafePathPart(parts[1]) || !isSafePathPart(parts[2])) {
-                    zip.closeEntry();
-                    continue;
-                }
+        byte[] buffer = new byte[16384];
+        for (String assetName : ASSET_NAMES) {
+            try (InputStream asset = new BufferedInputStream(context.getAssets().open(assetName));
+                 ZipInputStream zip = new ZipInputStream(asset)) {
+                boolean proAsset = assetName.startsWith("spd20-pro-");
+                ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (entry.isDirectory()) {
+                        zip.closeEntry();
+                        continue;
+                    }
+                    String[] parts = entry.getName().split("/");
+                    if (parts.length != 3 || !parts[2].toLowerCase(Locale.US).endsWith(".wav")
+                            || !isSafePathPart(parts[1]) || !isSafePathPart(parts[2])) {
+                        zip.closeEntry();
+                        continue;
+                    }
 
-                File seriesDirectory = new File(stagingRoot, parts[1]);
-                if (!seriesDirectory.isDirectory() && !seriesDirectory.mkdirs()) {
-                    throw new IOException("Could not create SPD-20 series directory " + parts[1]);
-                }
-                File output = new File(seriesDirectory, parts[2]);
+                    String seriesName = proAsset ? "SPD20_PRO_" + parts[1] : parts[1];
+                    File seriesDirectory = new File(stagingRoot, seriesName);
+                    if (!seriesDirectory.isDirectory() && !seriesDirectory.mkdirs()) {
+                        throw new IOException("Could not create SPD-20 series directory " + seriesName);
+                    }
+                    File output = new File(seriesDirectory, parts[2]);
                 if (!output.getCanonicalPath().startsWith(
                         stagingRoot.getCanonicalPath() + File.separator)) {
                     throw new IOException("Invalid SPD-20 archive path");
@@ -78,8 +86,9 @@ final class SPD20SoundDatabase {
                         stream.write(buffer, 0, count);
                     }
                 }
-                wavCount++;
-                zip.closeEntry();
+                    wavCount++;
+                    zip.closeEntry();
+                }
             }
         }
         if (wavCount == 0) throw new IOException("No SPD-20 WAV files were found in the database");
