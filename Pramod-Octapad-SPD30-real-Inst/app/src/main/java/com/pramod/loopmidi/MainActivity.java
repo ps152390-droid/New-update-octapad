@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
     private static final int MIDI_CC_KIT_MAX = 100;
     private static final int MAX_DELAY_TIME_MS = 500;
     private static final int MAX_STEREO_EXPORT_SECONDS = 120;
+    private static final long BUTTON_PRESS_DEBOUNCE_MS = 120L;
     private static final int PAD_COUNT = 8;
     private static final int PITCH_MIN_SEMITONES = -24;
     private static final int PITCH_MAX_SEMITONES = 24;
@@ -4039,10 +4040,7 @@ public class MainActivity extends Activity {
                         : "SPD-20 All Series — choose folder")
                 .setItems(labels, (dialog, which) -> {
                     String folder = folders.get(which);
-                    selectedInstrumentSeries = folder;
-                    prefs.edit().putString("instrument_series", folder).apply();
-                    updateKitTelemetry();
-                    showInstrumentSoundList(targetPad, folder);
+                    selectInstrumentSeries(folder, targetPad);
                 })
                 .setNegativeButton("Back", (dialog, which) -> showInstrumentSeriesMenu())
                 .show();
@@ -8450,11 +8448,19 @@ public class MainActivity extends Activity {
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void setupAcceleratingButton(Button button, Runnable step) {
+        setupAcceleratingButton(button, step, false);
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void setupAcceleratingButton(
+            Button button, Runnable step, boolean instrumentParameterButton) {
         if (button == null) return;
         button.setOnTouchListener(new View.OnTouchListener() {
             private final Handler handler = new Handler();
             private Runnable repeat;
             private int repeatCount;
+            private boolean touchActive;
+            private long lastAcceptedPressTime;
 
             private void stopRepeating() {
                 if (repeat != null) handler.removeCallbacks(repeat);
@@ -8465,7 +8471,17 @@ public class MainActivity extends Activity {
             @Override
             public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
+                    case MotionEvent.ACTION_DOWN: {
+                        long pressTime = android.os.SystemClock.uptimeMillis();
+                        boolean debounceTap = instrumentParameterButton
+                                && activeParameterMode == PARAMETER_INSTRUMENT;
+                        if (touchActive || (debounceTap && lastAcceptedPressTime != 0
+                                && pressTime - lastAcceptedPressTime
+                                < BUTTON_PRESS_DEBOUNCE_MS)) {
+                            return true;
+                        }
+                        touchActive = true;
+                        lastAcceptedPressTime = debounceTap ? pressTime : 0L;
                         stopRepeating();
                         view.setPressed(true);
                         step.run();
@@ -8479,12 +8495,18 @@ public class MainActivity extends Activity {
                                 handler.postDelayed(this, interval);
                             }
                         };
-                        handler.postDelayed(repeat, 70L);
+                        long repeatDelay = debounceTap
+                                ? android.view.ViewConfiguration.getLongPressTimeout() : 70L;
+                        handler.postDelayed(repeat, repeatDelay);
                         return true;
+                    }
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        view.setPressed(false);
-                        stopRepeating();
+                        if (touchActive) {
+                            view.setPressed(false);
+                            stopRepeating();
+                            touchActive = false;
+                        }
                         return true;
                     default:
                         return true;
@@ -8495,7 +8517,7 @@ public class MainActivity extends Activity {
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void setupKitHoldButton(Button btn, final int direction) {
-        setupAcceleratingButton(btn, () -> stepPlusMinus(direction));
+        setupAcceleratingButton(btn, () -> stepPlusMinus(direction), true);
     }
 
     /** Tap kit name → number keyboard → jump directly to any kit 1-400. */
