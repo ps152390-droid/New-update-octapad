@@ -230,16 +230,33 @@ public class MainActivity extends Activity {
     private CheckBox[]                midiCCCtrlPadDelayChecks = null;
     private CheckBox                  midiCCCtrlActivePadDelayCheck = null;
     private boolean                   updatingActivePadDelayCheck = false;
+    private CheckBox                  midiCCCtrlActivePadDecayCheck = null;
+    private boolean                   updatingActivePadDecayCheck = false;
     private String[]                  midiCCCtrlKeys         = null;
     private static final String[] MIDI_CC_GLOBAL_CONTROL_KEYS = {
             "midi_cc_volume", "midi_cc_tempo", "midi_cc_pitch", "midi_cc_kit",
             "midi_cc_volume_minus", "midi_cc_volume_plus", "midi_cc_tempo_minus",
             "midi_cc_tempo_plus", "midi_cc_pitch_minus", "midi_cc_pitch_plus",
             "midi_cc_stop", "midi_cc_kit_prev", "midi_cc_kit_next", "midi_cc_connect_toggle",
-            "midi_cc_delay_minus", "midi_cc_delay_plus", "midi_cc_delay_toggle"
+            "midi_cc_delay_minus", "midi_cc_delay_plus", "midi_cc_delay_toggle",
+            "midi_cc_parameter_minus", "midi_cc_parameter_plus", "midi_cc_instrument_mode",
+            "midi_cc_decay_toggle", "midi_cc_bank_a", "midi_cc_bank_b", "midi_cc_bank_ab",
+            "midi_cc_favorite_1", "midi_cc_favorite_2", "midi_cc_favorite_3",
+            "midi_cc_favorite_4", "midi_cc_favorite_5", "midi_cc_favorite_6",
+            "midi_cc_favorite_7", "midi_cc_favorite_8", "midi_cc_favorite_9",
+            "midi_cc_favorite_10"
     };
     private static final int[] MIDI_CC_GLOBAL_CONTROL_DEFAULTS =
-            {7, 20, 21, 22, 80, 81, 82, 83, 84, 85, 123, 24, 25, 26, 86, 87, -1};
+            {7, 20, 21, 22, 80, 81, 82, 83, 84, 85, 123, 24, 25, 26, 86, 87, -1,
+                    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+    private static final String[] MIDI_CC_LEARNABLE_CONTROL_KEYS = {
+            "midi_cc_parameter_minus", "midi_cc_parameter_plus", "midi_cc_instrument_mode",
+            "midi_cc_decay_toggle", "midi_cc_bank_a", "midi_cc_bank_b", "midi_cc_bank_ab",
+            "midi_cc_favorite_1", "midi_cc_favorite_2", "midi_cc_favorite_3",
+            "midi_cc_favorite_4", "midi_cc_favorite_5", "midi_cc_favorite_6",
+            "midi_cc_favorite_7", "midi_cc_favorite_8", "midi_cc_favorite_9",
+            "midi_cc_favorite_10"
+    };
     private static final String[] MIDI_CC_PAD_CONTROL_SUFFIXES = {
             "volume", "volume_minus", "volume_plus", "pitch", "pitch_minus", "pitch_plus",
             "delay_toggle", "delay_minus", "delay_plus"
@@ -255,6 +272,7 @@ public class MainActivity extends Activity {
     private volatile long[]           ccStepDebounceMs       = new long[128];
     private final boolean[]           ccPadDelayTogglePressed = new boolean[128];
     private final boolean[]           ccActivePadDelayTogglePressed = new boolean[128];
+    private final boolean[]           ccLearnableControlPressed = new boolean[128];
 
     // ── Pad Edit dialog preview tracking ──────────────────────────────────────
     // Tracks the pad currently previewing in the Pad Edit dialog so the next
@@ -945,15 +963,21 @@ public class MainActivity extends Activity {
             row.addView(lbl);
 
             if ((padIndex >= 0 && isStepPadControl(padAction))
-                    || isActivePadStepControl(key)) {
+                    || isActivePadStepControl(key)
+                    || isLearnableGlobalStepControl(key)) {
                 Button adjustButton = new Button(this);
                 adjustButton.setText(key.endsWith("_minus") ? "−" : "+");
                 adjustButton.setTextSize(10f);
                 adjustButton.setTextColor(0xFFFFFFFF);
                 adjustButton.setBackgroundColor(0xFF334466);
                 adjustButton.setOnClickListener(v -> {
-                    if (padIndex >= 0) applyPadControl(key, 127);
-                    else applyActivePadStep(getActivePadStepAction(key));
+                    if (padIndex >= 0) {
+                        applyPadControl(key, 127);
+                    } else if (isActivePadStepControl(key)) {
+                        applyActivePadStep(getActivePadStepAction(key));
+                    } else {
+                        applyLearnableGlobalControl(key);
+                    }
                 });
                 row.addView(adjustButton);
             } else if ("midi_cc_delay_toggle".equals(key)) {
@@ -973,6 +997,16 @@ public class MainActivity extends Activity {
                         applyPadControl(key, checked ? 127 : 0));
                 padDelayChecks[idx] = delayCheck;
                 row.addView(delayCheck);
+            } else if ("midi_cc_decay_toggle".equals(key)) {
+                CheckBox decayCheck = new CheckBox(this);
+                decayCheck.setButtonTintList(
+                        android.content.res.ColorStateList.valueOf(0xFFFFCC00));
+                decayCheck.setChecked(getSelectedPadDecayEnabled());
+                decayCheck.setOnCheckedChangeListener((button, checked) -> {
+                    if (!updatingActivePadDecayCheck) setSelectedPadDecayEnabled(checked);
+                });
+                midiCCCtrlActivePadDecayCheck = decayCheck;
+                row.addView(decayCheck);
             }
 
             android.widget.TextView valView = new android.widget.TextView(this);
@@ -1296,6 +1330,7 @@ public class MainActivity extends Activity {
                 midiCCCtrlPadSeekBars = null;
                 midiCCCtrlPadDelayChecks = null;
                 midiCCCtrlActivePadDelayCheck = null;
+                midiCCCtrlActivePadDecayCheck = null;
                 midiCCCtrlKeys      = null;
             })
             .show();
@@ -1361,6 +1396,19 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> android.widget.Toast.makeText(this,
                 "PAD " + (lp + 1) + " → CC " + lcc + " mapped! ✅",
                 android.widget.Toast.LENGTH_SHORT).show());
+            return;
+        }
+
+        String learnableControlKey = findLearnableGlobalControlForCC(cc);
+        if (learnableControlKey != null) {
+            if (value < 64) {
+                ccLearnableControlPressed[cc] = false;
+                return;
+            }
+            if (ccLearnableControlPressed[cc]) return;
+            ccLearnableControlPressed[cc] = true;
+            final String controlKey = learnableControlKey;
+            runOnUiThread(() -> applyLearnableGlobalControl(controlKey));
             return;
         }
 
@@ -1733,7 +1781,12 @@ public class MainActivity extends Activity {
                 "🎛 Kit (absolute)", "🔊➖ Active Pad Volume −", "🔊➕ Active Pad Volume +",
                 "⏱➖ Tempo −1", "⏱➕ Tempo +1", "🎵➖ Active Pad Pitch −", "🎵➕ Active Pad Pitch +",
                 "⏹ Stop All", "⏮ Kit −1 (Prev)", "⏭ Kit +1 (Next)", "🔌 MIDI Connect",
-                "Active Pad Delay −", "Active Pad Delay +", "Active Pad Delay On/Off"
+                "Active Pad Delay −", "Active Pad Delay +", "Active Pad Delay On/Off",
+                "Active Parameter −", "Active Parameter +", "Instrument Mode",
+                "Active Pad Decay On/Off", "Bank A", "Bank B", "Bank A+B Layer",
+                "Favorite Kit 1", "Favorite Kit 2", "Favorite Kit 3", "Favorite Kit 4",
+                "Favorite Kit 5", "Favorite Kit 6", "Favorite Kit 7", "Favorite Kit 8",
+                "Favorite Kit 9", "Favorite Kit 10"
         };
         System.arraycopy(globalLabels, 0, labels, 0, globalLabels.length);
         int index = globalLabels.length;
@@ -1781,8 +1834,48 @@ public class MainActivity extends Activity {
                 || "midi_cc_delay_minus".equals(key) || "midi_cc_delay_plus".equals(key);
     }
 
+    private static boolean isLearnableGlobalStepControl(String key) {
+        return "midi_cc_parameter_minus".equals(key)
+                || "midi_cc_parameter_plus".equals(key);
+    }
+
+    private static boolean isLearnableGlobalControl(String key) {
+        for (String controlKey : MIDI_CC_LEARNABLE_CONTROL_KEYS) {
+            if (controlKey.equals(key)) return true;
+        }
+        return false;
+    }
+
     private static String getActivePadStepAction(String key) {
         return key.substring("midi_cc_".length());
+    }
+
+    private String findLearnableGlobalControlForCC(int cc) {
+        for (String key : MIDI_CC_LEARNABLE_CONTROL_KEYS) {
+            if (prefs.getInt(key, -1) == cc) return key;
+        }
+        return null;
+    }
+
+    private void applyLearnableGlobalControl(String key) {
+        if ("midi_cc_parameter_minus".equals(key)) {
+            stepPlusMinus(-1);
+        } else if ("midi_cc_parameter_plus".equals(key)) {
+            stepPlusMinus(1);
+        } else if ("midi_cc_instrument_mode".equals(key)) {
+            activateInstrumentMode();
+        } else if ("midi_cc_decay_toggle".equals(key)) {
+            setSelectedPadDecayEnabled(!getSelectedPadDecayEnabled());
+        } else if ("midi_cc_bank_a".equals(key)) {
+            setBankMode(BANK_A, "🅰️ Bank A — only Bank A pads active");
+        } else if ("midi_cc_bank_b".equals(key)) {
+            setBankMode(BANK_B, "🅱️ Bank B — only Bank B pads active");
+        } else if ("midi_cc_bank_ab".equals(key)) {
+            setBankMode(LAYER_AB, "🅰️+🅱️ A+B Layer — both banks play together");
+        } else if (key.startsWith("midi_cc_favorite_")) {
+            int slot = Integer.parseInt(key.substring("midi_cc_favorite_".length())) - 1;
+            loadFavorite(slot);
+        }
     }
 
     private static String getPadControlKey(int pad, String action) {
@@ -1816,6 +1909,13 @@ public class MainActivity extends Activity {
         updatingActivePadDelayCheck = true;
         midiCCCtrlActivePadDelayCheck.setChecked(getPadDelayEnabled(activePadFocus));
         updatingActivePadDelayCheck = false;
+    }
+
+    private void refreshActivePadDecayCheck() {
+        if (midiCCCtrlActivePadDecayCheck == null) return;
+        updatingActivePadDecayCheck = true;
+        midiCCCtrlActivePadDecayCheck.setChecked(getSelectedPadDecayEnabled());
+        updatingActivePadDecayCheck = false;
     }
 
     private void setActivePadDelayEnabled(boolean enabled) {
@@ -2027,6 +2127,8 @@ public class MainActivity extends Activity {
                     }
                     if (getPadIndexForControlKey(controlKey) >= 0) {
                         applyPadControl(controlKey, mappedValue);
+                    } else if (isLearnableGlobalControl(controlKey)) {
+                        applyLearnableGlobalControl(controlKey);
                     } else if ("midi_cc_delay_toggle".equals(controlKey)) {
                         applyActivePadStep("delay_toggle");
                     } else {
@@ -3546,6 +3648,7 @@ public class MainActivity extends Activity {
         if (btnModeInst != null) btnModeInst.setText("INST");
         updatePadEffectToggleButtons();
         updateKitTelemetry();
+        refreshActivePadDecayCheck();
     }
 
     private void setActiveParameterMode(int mode) {
@@ -3815,6 +3918,7 @@ public class MainActivity extends Activity {
         persistPadControlValues(pad);
         updatePadEffectToggleButtons();
         updateKitTelemetry();
+        refreshActivePadDecayCheck();
     }
 
     private void showResetOptions() {
@@ -4900,6 +5004,7 @@ public class MainActivity extends Activity {
         }
         updatePadEffectToggleButtons();
         updateAllSeekBarPercentageValues();
+        refreshActivePadDecayCheck();
     }
 
     public void playPadSound(int index) {

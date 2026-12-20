@@ -19,16 +19,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Pramod Octapad Pro Instrument
+          - name: Pramod Octapad Pro Real
             project_path: Pramod-Octapad-Pro-Instrument
             application_id: com.pramod.octapadpro.real.inst
             firebase_secret: PRO_GOOGLE_SERVICES_JSON
-            artifact_name: pramod-octapad-pro-instrument-apk
-          - name: Pramod Octapad SPD-30 Instrument
+            artifact_name: pramod-octapad-pro-real-apk
+            apk_file_name: Pramod Octapad Pro Real.apk
+          - name: Pramod SPD 30 Real
             project_path: Pramod-Octapad-SPD30-real-Inst
             application_id: com.pramod.octapadspd30.real.inst
             firebase_secret: SPD30_GOOGLE_SERVICES_JSON
-            artifact_name: pramod-octapad-spd30-instrument-apk
+            artifact_name: pramod-spd-30-real-apk
+            apk_file_name: Pramod SPD 30 Real.apk
 
     steps:
       - name: Check out repository
@@ -116,9 +118,13 @@ jobs:
         working-directory: ${{ matrix.project_path }}
         run: gradle --no-daemon :app:assembleProDebug
 
+      - name: Rename APK
+        working-directory: ${{ matrix.project_path }}
+        run: mv app/build/outputs/apk/pro/debug/app-pro-debug.apk "app/build/outputs/apk/pro/debug/${{ matrix.apk_file_name }}"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.project_path }}/app/build/outputs/apk/pro/debug/app-pro-debug.apk
+          path: ${{ matrix.project_path }}/app/build/outputs/apk/pro/debug/${{ matrix.apk_file_name }}
           if-no-files-found: error

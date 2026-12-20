@@ -10,7 +10,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Pramod Octapad Loops"
+        android:text="Pramod Octapad Real"
         android:textColor="#ffffffff"
         android:textSize="22sp"
         android:textStyle="bold"

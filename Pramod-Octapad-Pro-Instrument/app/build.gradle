@@ -79,7 +79,7 @@ android {
         pro {
             dimension "system"
             applicationId "com.pramod.octapadpro.real.inst"
-            resValue "string", "app_name", "Pramod Octapad Pro"
+            resValue "string", "app_name", "Pramod Octapad Pro Real"
         }
     }
     sourceSets {

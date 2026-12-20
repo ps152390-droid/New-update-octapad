@@ -50,7 +50,7 @@ public class ActivationActivity extends Activity {
         root.setBackgroundColor(0xFF000000);
 
         TextView title = new TextView(this);
-        title.setText("Pramod Octapad Loops");
+        title.setText("Pramod Octapad Real");
         title.setTextSize(22f);
         title.setTextColor(0xFFFFFFFF);
         title.setPadding(0, 0, 0, 16);
@@ -89,7 +89,7 @@ public class ActivationActivity extends Activity {
                 if (DEMO_CODE.equalsIgnoreCase(entered)) {
                     prefs.edit().putBoolean(KEY_ACTIVATED, true).apply();
                     Toast.makeText(ActivationActivity.this,
-                            "Activated! Enjoy Pramod Octapad Loops.", Toast.LENGTH_SHORT).show();
+                            "Activated! Enjoy Pramod Octapad Real.", Toast.LENGTH_SHORT).show();
                     launchLoops();
                 } else {
                     Toast.makeText(ActivationActivity.this,

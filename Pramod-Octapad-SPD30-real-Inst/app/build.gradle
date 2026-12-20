@@ -65,7 +65,7 @@ android {
     productFlavors {
         pro {
             dimension "system"
-            resValue "string", "app_name", "Pramod Octapad SPD-30"
+            resValue "string", "app_name", "Pramod SPD 30 Real"
         }
     }
 
