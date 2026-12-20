@@ -26,6 +26,7 @@ static const int DRUM_VOICES     = 24;  // voices 16-39 : drum/pad hits  (short,
 static const int NUM_VOICES      = LOOP_VOICES + DRUM_VOICES;
 // 4 seconds @ 96 kHz — safe for both 44100 and 48000 native rates
 static const int DELAY_BUF_SIZE  = 192000;
+static const int REVERB_MAX_DELAY_SIZE = 8192;
 static const int CMD_QUEUE_SIZE  = 128;    // lock-free ring buffer capacity
 static const int SYN_HOP        = 256;   // OLA synthesis hop size
 // Roland SPD-20 Pro-style delay: multiple decaying repeats instead of a single
@@ -275,6 +276,78 @@ public:
     std::atomic<float> gEqMidDB{0.f};
     std::atomic<float> gEqHighDB{0.f};
     std::atomic<float> gMasterGain{1.f};
+    std::atomic<bool> gReverbEnabled{false};
+    std::atomic<int> gReverbLevel{0};
+    float reverbCombBuf[2][4][REVERB_MAX_DELAY_SIZE]{};
+    int reverbCombWrite[2][4]{};
+    float reverbCombDamp[2][4]{};
+    float reverbAllpassBuf[2][2][REVERB_MAX_DELAY_SIZE]{};
+    int reverbAllpassWrite[2][2]{};
+
+    void processGlobalReverb(float* out, int numFrames, int channels, float wetMix) {
+        static const float combSeconds[2][4] = {
+            {0.0297f, 0.0331f, 0.0367f, 0.0401f},
+            {0.0307f, 0.0341f, 0.0377f, 0.0411f}
+        };
+        static const float allpassSeconds[2][2] = {
+            {0.0051f, 0.0017f}, {0.0057f, 0.0023f}
+        };
+        const float safeSampleRate = (float)std::max(8000, std::min(sampleRate, 192000));
+        int combLengths[2][4]{};
+        float combFeedback[2][4]{};
+        int allpassLengths[2][2]{};
+
+        for (int channel = 0; channel < channels; channel++) {
+            for (int line = 0; line < 4; line++) {
+                combLengths[channel][line] = std::max(1, std::min(
+                        REVERB_MAX_DELAY_SIZE - 1,
+                        (int)(safeSampleRate * combSeconds[channel][line])));
+                combFeedback[channel][line] = powf(
+                        10.f, -3.f * combSeconds[channel][line] / 2.7f);
+                if (reverbCombWrite[channel][line] >= combLengths[channel][line]) {
+                    reverbCombWrite[channel][line] = 0;
+                }
+            }
+            for (int stage = 0; stage < 2; stage++) {
+                allpassLengths[channel][stage] = std::max(1, std::min(
+                        REVERB_MAX_DELAY_SIZE - 1,
+                        (int)(safeSampleRate * allpassSeconds[channel][stage])));
+                if (reverbAllpassWrite[channel][stage] >= allpassLengths[channel][stage]) {
+                    reverbAllpassWrite[channel][stage] = 0;
+                }
+            }
+        }
+
+        for (int frame = 0; frame < numFrames; frame++) {
+            for (int channel = 0; channel < channels; channel++) {
+                const int sampleIndex = frame * channels + channel;
+                const float dry = out[sampleIndex];
+                float combSum = 0.f;
+                for (int line = 0; line < 4; line++) {
+                    int& write = reverbCombWrite[channel][line];
+                    float delayed = reverbCombBuf[channel][line][write];
+                    float damped = delayed * 0.25f + reverbCombDamp[channel][line] * 0.75f;
+                    reverbCombDamp[channel][line] = damped;
+                    reverbCombBuf[channel][line][write] = dry
+                            + damped * combFeedback[channel][line];
+                    combSum += delayed;
+                    if (++write >= combLengths[channel][line]) write = 0;
+                }
+
+                float reverberated = combSum * 0.25f;
+                for (int stage = 0; stage < 2; stage++) {
+                    int& write = reverbAllpassWrite[channel][stage];
+                    float delayed = reverbAllpassBuf[channel][stage][write];
+                    float diffused = delayed - reverberated * 0.5f;
+                    reverbAllpassBuf[channel][stage][write] = reverberated
+                            + diffused * 0.5f;
+                    reverberated = diffused;
+                    if (++write >= allpassLengths[channel][stage]) write = 0;
+                }
+                out[sampleIndex] = dry + reverberated * wetMix;
+            }
+        }
+    }
 
     // ── Loop voices: Sonic (speed/WSOLA) + engine ring resampler (pitch) ────
     // ARCHITECTURE (gives INDEPENDENT speed and pitch, both click-free):
@@ -720,6 +793,13 @@ public:
                 // position consistent across callbacks.
                 delayWrite[vi] = (delayWrite[vi] + numFrames) % DELAY_BUF_SIZE;
             }
+        }
+
+        const bool reverbEnabled = gReverbEnabled.load(std::memory_order_relaxed);
+        const int reverbLevel = gReverbLevel.load(std::memory_order_relaxed);
+        if (reverbEnabled && reverbLevel > 0) {
+            const float wetMix = 0.75f * (reverbLevel / 100.f);
+            processGlobalReverb(out, numFrames, std::min(nCh, 2), wetMix);
         }
 
         // Master gain is applied before the output saturator so boosts retain
@@ -1628,6 +1708,17 @@ Java_com_pramod_loopmidi_AudioEngine_nativeSetMasterGain(
     e->gMasterGain.store(
             std::max(0.f, std::min(4.f, (float)linearGain)),
             std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_pramod_loopmidi_AudioEngine_nativeSetDrumReverb(
+        JNIEnv* env, jobject obj, jboolean enabled, jint level) {
+    AudioEngineImpl* e = getEngine(env, obj);
+    if (!e) return;
+    int safeLevel = std::max(0, std::min(100, (int)level));
+    e->gReverbLevel.store(safeLevel, std::memory_order_relaxed);
+    e->gReverbEnabled.store(enabled == JNI_TRUE && safeLevel > 0,
+                             std::memory_order_relaxed);
 }
 
 // ── Internal/system-audio recording (post-mix tap of the engine's own output) ──

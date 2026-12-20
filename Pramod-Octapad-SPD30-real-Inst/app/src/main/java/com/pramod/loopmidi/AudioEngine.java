@@ -92,6 +92,7 @@ public class AudioEngine {
     /** Set global 3-band EQ (master bus) in dB. Applied to all audio output. */
     private native void nativeSetGlobalEQ(float lowDB, float midDB, float highDB);
     private native void nativeSetMasterGain(float linearGain);
+    private native void nativeSetDrumReverb(boolean enabled, int level);
 
     /** Public wrapper: set global EQ from Java (dB values, e.g. -12 to +12). */
     public void setGlobalEQ(float lowDB, float midDB, float highDB) {
@@ -102,6 +103,11 @@ public class AudioEngine {
     public void setMasterGainDb(float gainDb) {
         float linearGain = (float) Math.pow(10.0, gainDb / 20.0);
         nativeSetMasterGain(linearGain);
+    }
+
+    public void setDrumReverb(boolean enabled, int level) {
+        try { nativeSetDrumReverb(enabled, Math.max(0, Math.min(100, level))); }
+        catch (UnsatisfiedLinkError ignored) {}
     }
 
     // ── Internal/system-audio recording (post-mix tap, no MediaProjection) ──
