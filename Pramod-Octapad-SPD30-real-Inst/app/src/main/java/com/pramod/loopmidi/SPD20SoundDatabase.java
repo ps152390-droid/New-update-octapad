@@ -25,7 +25,7 @@ final class SPD20SoundDatabase {
             "spd20-pro-part2.zip",
             "spd20-pro-part3.zip"
     };
-    private static final String DATABASE_VERSION = "6";
+    private static final String DATABASE_VERSION = "8";
     private static final long MAX_EXTRACTED_BYTES = 500L * 1024L * 1024L;
 
     private SPD20SoundDatabase() {}
