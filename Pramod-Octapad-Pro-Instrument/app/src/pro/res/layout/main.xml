@@ -322,7 +322,8 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:id="@+id/fxControlBar" android:background="@drawable/panel_pro" android:padding="2dp" android:visibility="gone" android:layout_width="match_parent" android:layout_height="40dp">
+    <LinearLayout android:gravity="center_vertical" android:orientation="vertical" android:id="@+id/fxControlBar" android:background="@drawable/panel_pro" android:padding="2dp" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="40dp">
         <CheckBox android:textSize="10sp" android:textColor="#ff00ffff" android:id="@+id/chkDelay" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="DLY"/>
         <LinearLayout android:gravity="center" android:orientation="vertical" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
             <TextView android:textSize="9sp" android:textStyle="bold" android:textColor="#ffffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="TIME"/>
@@ -354,6 +355,15 @@
             <TextView android:textSize="9sp" android:textStyle="bold" android:textColor="#ffffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="LOW-EQ"/>
             <SeekBar android:id="@+id/seekEqLow" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="200" android:progressBackgroundTint="#ff55595c" android:progressTint="#ff168bff" android:thumbTint="#ff73c8ff"/>
             <TextView android:id="@+id/txtEqLowValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#ff73c8ff" android:textSize="8sp" android:textStyle="bold"/>
+        </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="36dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="4dp" android:text="REVERB" android:textColor="#ffffffff" android:textSize="9sp" android:textStyle="bold" />
+            <Button android:id="@+id/btnReverbFlat" android:layout_width="48dp" android:layout_height="30dp" android:layout_marginLeft="6dp" android:background="@drawable/toggle_pro_on" android:text="FLAT" android:textColor="#ffffffff" android:textSize="9sp" />
+            <Button android:id="@+id/btnReverbHall" android:layout_width="48dp" android:layout_height="30dp" android:layout_marginLeft="3dp" android:background="@drawable/toggle_pro_off" android:text="HALL" android:textColor="#ffffffff" android:textSize="9sp" />
+            <Button android:id="@+id/btnReverbMinus" android:layout_width="28dp" android:layout_height="30dp" android:layout_marginLeft="8dp" android:background="@drawable/toggle_pro_off" android:contentDescription="Decrease reverb level" android:text="-" android:textColor="#ffffffff" android:textSize="14sp" />
+            <TextView android:id="@+id/txtReverbLevel" android:layout_width="40dp" android:layout_height="wrap_content" android:gravity="center" android:text="50%" android:textColor="#ff73c8ff" android:textSize="9sp" android:textStyle="bold" />
+            <Button android:id="@+id/btnReverbPlus" android:layout_width="28dp" android:layout_height="30dp" android:background="@drawable/toggle_pro_off" android:contentDescription="Increase reverb level" android:text="+" android:textColor="#ffffffff" android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>
     <LinearLayout android:gravity="center_vertical" android:orientation="vertical" android:id="@+id/advControlBar" android:background="@drawable/panel_pro" android:padding="2dp" android:visibility="gone" android:layout_width="match_parent" android:layout_height="76dp">
@@ -392,7 +402,9 @@
             <SeekBar android:id="@+id/seekMasterPitch" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="4dp" android:layout_marginRight="4dp" android:max="200" android:progressTint="#ff168bff" android:thumbTint="#ff168bff"/>
             <TextView android:id="@+id/txtMasterPitchValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0%" android:textColor="#ff73c8ff" android:textSize="8sp" android:textStyle="bold"/>
             <TextView android:textSize="9sp" android:textStyle="bold" android:textColor="#ff00ff00" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="4dp" android:text="M-GAIN"/>
+            <Button android:id="@+id/btnMasterGainMinus" android:layout_width="24dp" android:layout_height="28dp" android:background="@drawable/toggle_pro_off" android:contentDescription="Decrease master gain" android:onClick="onMasterGainMinus" android:text="-" android:textColor="#ffffffff" android:textSize="14sp"/>
             <SeekBar android:id="@+id/seekMasterGain" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="4dp" android:layout_marginRight="2dp" android:max="72" android:progress="48" android:progressTint="#ff168bff" android:thumbTint="#ff168bff"/>
+            <Button android:id="@+id/btnMasterGainPlus" android:layout_width="24dp" android:layout_height="28dp" android:background="@drawable/toggle_pro_off" android:contentDescription="Increase master gain" android:onClick="onMasterGainPlus" android:text="+" android:textColor="#ffffffff" android:textSize="14sp"/>
             <TextView android:id="@+id/txtMasterGainValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0.0 dB" android:textColor="#ff73c8ff" android:textSize="8sp" android:textStyle="bold"/>
         </LinearLayout>
     </LinearLayout>
