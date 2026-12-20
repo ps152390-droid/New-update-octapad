@@ -25,7 +25,7 @@ final class SPD20SoundDatabase {
             "spd20-pro-part2.zip",
             "spd20-pro-part3.zip"
     };
-    private static final String DATABASE_VERSION = "8";
+    private static final String DATABASE_VERSION = "9";
     private static final long MAX_EXTRACTED_BYTES = 500L * 1024L * 1024L;
 
     private SPD20SoundDatabase() {}
@@ -136,8 +136,17 @@ final class SPD20SoundDatabase {
     }
 
     private static boolean isSafePathPart(String part) {
-        return part.matches("[A-Za-z0-9 _().,!'-]+")
-                && !".".equals(part) && !"..".equals(part);
+        if (part.isEmpty() || ".".equals(part) || "..".equals(part)) return false;
+        for (int i = 0; i < part.length(); i++) {
+            char character = part.charAt(i);
+            if (!((character >= 'A' && character <= 'Z')
+                    || (character >= 'a' && character <= 'z')
+                    || (character >= '0' && character <= '9')
+                    || " _().,!'-\"[]*".indexOf(character) >= 0)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Map<String, List<File>> scan(File root) throws IOException {
@@ -154,10 +163,47 @@ final class SPD20SoundDatabase {
             if (files == null || files.length == 0) continue;
             List<File> sounds = new ArrayList<>();
             Collections.addAll(sounds, files);
-            sounds.sort((left, right) -> compareNatural(left.getName(), right.getName()));
+            sounds.sort((left, right) -> {
+                int leftSequence = leadingSequenceNumber(left.getName());
+                int rightSequence = leadingSequenceNumber(right.getName());
+                if (leftSequence >= 0 && rightSequence < 0) return -1;
+                if (leftSequence < 0 && rightSequence >= 0) return 1;
+                if (leftSequence >= 0 && leftSequence != rightSequence) {
+                    return Integer.compare(leftSequence, rightSequence);
+                }
+                return compareNatural(left.getName(), right.getName());
+            });
             result.put(directory.getName(), sounds);
         }
         return result;
+    }
+
+    private static int leadingSequenceNumber(String name) {
+        int index = 0;
+        while (index < name.length() && isAsciiLetter(name.charAt(index))) index++;
+        boolean hasLetterPrefix = index > 0;
+        int start = index;
+        while (index < name.length() && Character.isDigit(name.charAt(index))) index++;
+        if (start == index) return -1;
+        if (hasLetterPrefix) {
+            if (index < name.length() && name.charAt(index) != ' ' && name.charAt(index) != '-') {
+                return -1;
+            }
+        } else if (index >= name.length() || name.charAt(index) != '-') {
+            return -1;
+        }
+        int value = 0;
+        for (int digitIndex = start; digitIndex < index; digitIndex++) {
+            int digit = name.charAt(digitIndex) - '0';
+            if (value > (Integer.MAX_VALUE - digit) / 10) return -1;
+            value = value * 10 + digit;
+        }
+        return value;
+    }
+
+    private static boolean isAsciiLetter(char character) {
+        return (character >= 'A' && character <= 'Z')
+                || (character >= 'a' && character <= 'z');
     }
 
     private static int compareNatural(String left, String right) {
