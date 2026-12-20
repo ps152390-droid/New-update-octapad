@@ -13,6 +13,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.ActivityNotFoundException;
 import android.content.SharedPreferences;
+import android.media.audiofx.EnvironmentalReverb;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
@@ -334,6 +335,9 @@ public class MainActivity extends Activity {
     // Controllable via MIDI CC (pitch knob) and UI slider.
     private float drumMasterPitch = 1.0f;
     private float drumMasterGainDb;
+    private EnvironmentalReverb drumReverb;
+    private boolean drumReverbHall;
+    private int drumReverbLevel = 50;
     private CheckBox chkGlobalEq;
     private int selectedPad = 0;
     private volatile int activePadFocus = 0;
@@ -2646,6 +2650,7 @@ public class MainActivity extends Activity {
         this.txtChokeGroupValue = (TextView) findViewById(R.id.txtChokeGroupValue);
         this.fxControlBar = findViewById(R.id.fxControlBar);
         this.advControlBar = findViewById(R.id.advControlBar);
+        setupDrumReverbControls();
 
         // Pro and Drums APKs do not expose loop navigation controls.
         if (BuildConfig.FLAVOR.equals("pro") || BuildConfig.FLAVOR.equals("drums")) {
@@ -3140,6 +3145,88 @@ public class MainActivity extends Activity {
         if (txtMasterGainValue != null) {
             txtMasterGainValue.setText(String.format(
                     java.util.Locale.US, "%.1f dB", drumMasterGainDb));
+        }
+    }
+
+    public void onMasterGainMinus(View view) {
+        adjustMasterGain(-1);
+    }
+
+    public void onMasterGainPlus(View view) {
+        adjustMasterGain(1);
+    }
+
+    private void adjustMasterGain(int progressDelta) {
+        if (seekMasterGain == null) return;
+        seekMasterGain.setProgress(seekMasterGain.getProgress() + progressDelta);
+        prefs.edit().putFloat("drum_master_gain_db", drumMasterGainDb).apply();
+    }
+
+    private void setupDrumReverbControls() {
+        Button btnReverbFlat = findViewById(R.id.btnReverbFlat);
+        Button btnReverbHall = findViewById(R.id.btnReverbHall);
+        Button btnReverbMinus = findViewById(R.id.btnReverbMinus);
+        Button btnReverbPlus = findViewById(R.id.btnReverbPlus);
+        TextView txtReverbLevel = findViewById(R.id.txtReverbLevel);
+        if (btnReverbFlat == null || btnReverbHall == null || btnReverbMinus == null
+                || btnReverbPlus == null || txtReverbLevel == null) return;
+
+        drumReverbHall = prefs.getBoolean("drum_reverb_hall", false);
+        drumReverbLevel = prefs.getInt("drum_reverb_level", 50);
+        try {
+            drumReverb = new EnvironmentalReverb(0, 0);
+        } catch (Exception ignored) {
+            drumReverb = null;
+        }
+
+        btnReverbFlat.setOnClickListener(v -> {
+            drumReverbHall = false;
+            prefs.edit().putBoolean("drum_reverb_hall", false).apply();
+            updateDrumReverbControls(btnReverbFlat, btnReverbHall, txtReverbLevel);
+        });
+        btnReverbHall.setOnClickListener(v -> {
+            drumReverbHall = true;
+            prefs.edit().putBoolean("drum_reverb_hall", true).apply();
+            updateDrumReverbControls(btnReverbFlat, btnReverbHall, txtReverbLevel);
+        });
+        btnReverbMinus.setOnClickListener(v -> adjustDrumReverbLevel(-10,
+                btnReverbFlat, btnReverbHall, txtReverbLevel));
+        btnReverbPlus.setOnClickListener(v -> adjustDrumReverbLevel(10,
+                btnReverbFlat, btnReverbHall, txtReverbLevel));
+        updateDrumReverbControls(btnReverbFlat, btnReverbHall, txtReverbLevel);
+    }
+
+    private void adjustDrumReverbLevel(int delta, Button btnReverbFlat,
+                                       Button btnReverbHall, TextView txtReverbLevel) {
+        drumReverbLevel = Math.max(0, Math.min(100, drumReverbLevel + delta));
+        prefs.edit().putInt("drum_reverb_level", drumReverbLevel).apply();
+        updateDrumReverbControls(btnReverbFlat, btnReverbHall, txtReverbLevel);
+    }
+
+    private void updateDrumReverbControls(Button btnReverbFlat, Button btnReverbHall,
+                                          TextView txtReverbLevel) {
+        setToggleStyle(btnReverbFlat, drumReverbHall
+                ? R.drawable.toggle_pro_off : R.drawable.toggle_pro_on);
+        setToggleStyle(btnReverbHall, drumReverbHall
+                ? R.drawable.toggle_pro_on : R.drawable.toggle_pro_off);
+        txtReverbLevel.setText(drumReverbLevel + "%");
+        if (drumReverb == null) return;
+        try {
+            if (!drumReverbHall || drumReverbLevel == 0) {
+                drumReverb.setEnabled(false);
+                return;
+            }
+            short levelMb = (short) (-9000 + drumReverbLevel * 90);
+            drumReverb.setRoomLevel(levelMb);
+            drumReverb.setReverbLevel(levelMb);
+            drumReverb.setDecayTime(2800);
+            drumReverb.setDecayHFRatio((short) 500);
+            drumReverb.setDensity((short) 1000);
+            drumReverb.setDiffusion((short) 1000);
+            drumReverb.setReflectionsLevel((short) -6000);
+            drumReverb.setReflectionsDelay(30);
+            drumReverb.setEnabled(true);
+        } catch (Exception ignored) {
         }
     }
 
@@ -8481,6 +8568,10 @@ public class MainActivity extends Activity {
         if (ccKitDebounceRunnable != null) {
             ccKitDebounceHandler.removeCallbacks(ccKitDebounceRunnable);
             ccKitDebounceRunnable = null;
+        }
+        if (drumReverb != null) {
+            try { drumReverb.release(); } catch (Exception ignored) {}
+            drumReverb = null;
         }
         super.onDestroy();
         if (deactivateListener != null && deactivateRef != null) {
