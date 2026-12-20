@@ -3979,7 +3979,7 @@ public class MainActivity extends Activity {
         labels[0] = "Import WAV series…";
         for (int i = 0; i < series.size(); i++) {
             labels[i + 1] = SPD20_ALL_SERIES.equals(series.get(i))
-                    ? "Roland SPD-20 Wav Ton All Series (704 sounds)"
+                    ? "SPD-20 ALL SERIES (704 sounds)"
                     : SPD20_PRO_ALL_SERIES.equals(series.get(i))
                             ? "SPD-20 PRO ALL SERIES (990 sounds)"
                             : series.get(i).toUpperCase(java.util.Locale.US);
@@ -3987,10 +3987,50 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Choose instrument series")
                 .setItems(labels, (dialog, which) -> {
-                    if (which == 0) launchInstrumentSeriesPicker(targetPad);
-                    else selectInstrumentSeries(series.get(which - 1), targetPad);
+                    if (which == 0) {
+                        launchInstrumentSeriesPicker(targetPad);
+                    } else {
+                        String selected = series.get(which - 1);
+                        if (SPD20_ALL_SERIES.equals(selected)
+                                || SPD20_PRO_ALL_SERIES.equals(selected)) {
+                            showInstrumentFolderMenu(selected, targetPad);
+                        } else {
+                            selectInstrumentSeries(selected, targetPad);
+                        }
+                    }
                 })
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showInstrumentFolderMenu(String category, int targetPad) {
+        boolean proCategory = SPD20_PRO_ALL_SERIES.equals(category);
+        ArrayList<String> folders = new ArrayList<>();
+        for (String key : spd20InstrumentSeries.keySet()) {
+            if (proCategory == key.startsWith("SPD20_PRO_")) folders.add(key);
+        }
+        if (folders.isEmpty()) {
+            Toast.makeText(this, "No instrument folders found", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[folders.size()];
+        for (int i = 0; i < folders.size(); i++) {
+            String folder = folders.get(i);
+            labels[i] = proCategory
+                    ? folder.substring("SPD20_PRO_".length()).toUpperCase(java.util.Locale.US)
+                    : folder.toUpperCase(java.util.Locale.US);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(proCategory ? "SPD-20 Pro All Series — choose folder"
+                        : "SPD-20 All Series — choose folder")
+                .setItems(labels, (dialog, which) -> {
+                    String folder = folders.get(which);
+                    selectedInstrumentSeries = folder;
+                    prefs.edit().putString("instrument_series", folder).apply();
+                    updateKitTelemetry();
+                    showInstrumentSoundList(targetPad, folder);
+                })
+                .setNegativeButton("Back", (dialog, which) -> showInstrumentSeriesMenu())
                 .show();
     }
 
@@ -4074,8 +4114,15 @@ public class MainActivity extends Activity {
                             if (which == 0) muteInstrumentSound(targetPad);
                             else applyInstrumentSound(targetPad, sounds.get(which - 1));
                         })
-                .setNegativeButton("Back", (clickedDialog, which) ->
-                        showInstrumentDatabase(targetPad))
+                .setNegativeButton("Back", (clickedDialog, which) -> {
+                    if (series.startsWith("SPD20_PRO_")) {
+                        showInstrumentFolderMenu(SPD20_PRO_ALL_SERIES, targetPad);
+                    } else if (spd20InstrumentSeries.containsKey(series)) {
+                        showInstrumentFolderMenu(SPD20_ALL_SERIES, targetPad);
+                    } else {
+                        showInstrumentDatabase(targetPad);
+                    }
+                })
                 .create();
         isSelectingInstrument = true;
         instrumentSoundDialog = soundDialog;
