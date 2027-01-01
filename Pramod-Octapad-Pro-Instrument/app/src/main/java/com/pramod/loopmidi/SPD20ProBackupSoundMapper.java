@@ -32,12 +32,17 @@ final class SPD20ProBackupSoundMapper {
         final String seriesName;
         final int index;
         final T sound;
+        final String matchType;
+        final String normalizedWav;
 
-        Match(String seriesCode, String seriesName, int index, T sound) {
+        Match(String seriesCode, String seriesName, int index, T sound,
+                String matchType, String normalizedWav) {
             this.seriesCode = seriesCode;
             this.seriesName = seriesName;
             this.index = index;
             this.sound = sound;
+            this.matchType = matchType;
+            this.normalizedWav = normalizedWav;
         }
     }
 
@@ -67,19 +72,36 @@ final class SPD20ProBackupSoundMapper {
             Map<String, ? extends List<T>> series, Function<T, String> soundName)
             throws IOException {
         validateSeries(series);
-        if (instrumentName != null) {
-            String normalizedName = normalize(instrumentName);
-            if (!normalizedName.isEmpty()) {
-                for (SeriesGroup group : SERIES_GROUPS) {
-                    for (String folder : group.folders) {
-                        String seriesName = "SPD20_PRO_" + folder;
-                        List<T> sounds = series.get(seriesName);
-                        if (sounds == null) continue;
-                        for (int index = 0; index < sounds.size(); index++) {
-                            if (normalizedName.equals(normalize(soundName.apply(sounds.get(index))))) {
-                                return new Match<>(group.code, seriesName, index + 1,
-                                        sounds.get(index));
-                            }
+        String normalizedRawName = normalize(instrumentName);
+        if (!normalizedRawName.isEmpty()) {
+            for (SeriesGroup group : SERIES_GROUPS) {
+                for (String folder : group.folders) {
+                    String seriesName = "SPD20_PRO_" + folder;
+                    List<T> sounds = series.get(seriesName);
+                    if (sounds == null) continue;
+                    for (int index = 0; index < sounds.size(); index++) {
+                        T sound = sounds.get(index);
+                        String normalizedWav = normalize(soundName.apply(sound));
+                        if (normalizedRawName.equals(normalizedWav)) {
+                            return new Match<>(group.code, seriesName, index + 1, sound,
+                                    "EXACT_NAME", normalizedWav);
+                        }
+                    }
+                }
+            }
+            for (SeriesGroup group : SERIES_GROUPS) {
+                for (String folder : group.folders) {
+                    String seriesName = "SPD20_PRO_" + folder;
+                    List<T> sounds = series.get(seriesName);
+                    if (sounds == null) continue;
+                    for (int index = 0; index < sounds.size(); index++) {
+                        T sound = sounds.get(index);
+                        String normalizedWav = normalize(soundName.apply(sound));
+                        String rawCore = stripSeriesAndNumbering(normalizedRawName, group);
+                        String wavCore = stripSeriesAndNumbering(normalizedWav, group);
+                        if (rawCore.length() >= 3 && rawCore.equals(wavCore)) {
+                            return new Match<>(group.code, seriesName, index + 1, sound,
+                                    "EXACT_NAME", normalizedWav);
                         }
                     }
                 }
@@ -94,8 +116,9 @@ final class SPD20ProBackupSoundMapper {
                 List<T> sounds = series.get(seriesName);
                 if (sounds == null) continue;
                 if (remainingIndex < sounds.size()) {
-                    return new Match<>(group.code, seriesName, remainingIndex + 1,
-                            sounds.get(remainingIndex));
+                    T sound = sounds.get(remainingIndex);
+                    return new Match<>(group.code, seriesName, remainingIndex + 1, sound,
+                            "FALLBACK", normalize(soundName.apply(sound)));
                 }
                 remainingIndex -= sounds.size();
             }
@@ -141,11 +164,51 @@ final class SPD20ProBackupSoundMapper {
         }
         StringBuilder result = new StringBuilder(normalized.length());
         for (int i = 0; i < normalized.length(); i++) {
-            char character = normalized.charAt(i);
-            if (character != '_' && !Character.isWhitespace(character)) {
+            char character = Character.toLowerCase(normalized.charAt(i));
+            if (Character.isLetterOrDigit(character)) {
                 result.append(Character.toLowerCase(character));
             }
         }
         return result.toString();
+    }
+
+    private static String stripSeriesAndNumbering(String value, SeriesGroup group) {
+        String result = value;
+        String[] prefixes = {"spd20pro", "20pro", normalize(group.code)};
+        boolean changed;
+        do {
+            changed = false;
+            for (String prefix : prefixes) {
+                if (!prefix.isEmpty() && result.startsWith(prefix)) {
+                    result = result.substring(prefix.length());
+                    changed = true;
+                }
+            }
+            int leadingDigits = 0;
+            while (leadingDigits < result.length()
+                    && Character.isDigit(result.charAt(leadingDigits))) {
+                leadingDigits++;
+            }
+            if (leadingDigits > 0) {
+                result = result.substring(leadingDigits);
+                changed = true;
+            }
+            int trailingDigits = result.length();
+            while (trailingDigits > 0
+                    && Character.isDigit(result.charAt(trailingDigits - 1))) {
+                trailingDigits--;
+            }
+            if (trailingDigits < result.length()) {
+                result = result.substring(0, trailingDigits);
+                changed = true;
+            }
+            for (String prefix : prefixes) {
+                if (!prefix.isEmpty() && result.endsWith(prefix)) {
+                    result = result.substring(0, result.length() - prefix.length());
+                    changed = true;
+                }
+            }
+        } while (changed && !result.isEmpty());
+        return result;
     }
 }

@@ -6619,9 +6619,9 @@ public class MainActivity extends Activity {
                                 persistSPD20ProBackupLayer(editor, target.kitNumber, pad,
                                         true, layerB, matchB);
                                 logSPD20ProBackupLayer(target.kitNumber, false, pad,
-                                        layerA, matchA);
+                                        target.sourceKit.name, layerA, matchA);
                                 logSPD20ProBackupLayer(target.kitNumber, true, pad,
-                                        layerB, matchB);
+                                        target.sourceKit.name, layerB, matchB);
                             }
                         }
                         if (!editor.commit()) {
@@ -6737,15 +6737,20 @@ public class MainActivity extends Activity {
                 .remove(trimEndFineKey(bankB, kitNumber, pad));
     }
 
-    private void logSPD20ProBackupLayer(int targetKit, boolean bankB, int pad,
+    private void logSPD20ProBackupLayer(int targetKit, boolean bankB, int pad, String kitName,
             SPD20ProBackupParser.Layer layer,
             SPD20ProBackupSoundMapper.Match<InstrumentSound> match) {
         String series = match == null ? "none"
                 : match.seriesCode + " (" + match.seriesName + ")";
         String wav = match == null ? "none" : match.sound.name;
-        Log.i("SPD20_IMPORT", "Kit " + targetKit + " Bank " + (bankB ? "B" : "A")
-                + " Pad " + (pad + 1) + " Raw ID=" + layer.instrumentId
-                + " Resolved Series=" + series + " Assigned WAV=" + wav);
+        String normalizedWav = match == null ? "none" : match.normalizedWav;
+        String rawName = layer.instrumentName == null ? "none" : layer.instrumentName;
+        String matchType = match == null ? "NO_MATCH" : match.matchType;
+        Log.i("SPD20_IMPORT", "kitName=" + kitName + " targetKit=" + targetKit
+                + " pad=" + (pad + 1) + " bank=" + (bankB ? "B" : "A")
+                + " rawID=" + layer.instrumentId + " rawName=" + rawName
+                + " resolvedSeries=" + series + " normalizedWav=" + normalizedWav
+                + " assignedWav=" + wav + " matchType=" + matchType);
     }
 
     private void showSPD20ProBackupKitPicker(SPD20ProBackupParser.Backup backup) {

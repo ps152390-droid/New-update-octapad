@@ -43,6 +43,36 @@ public class SPD20ProBackupSoundMapperTest {
         assertEquals("BD", match.seriesCode);
         assertEquals(1, match.index);
         assertEquals("BD_001  Kick.WAV", match.sound);
+        assertEquals("EXACT_NAME", match.matchType);
+        assertEquals("bd001kick", match.normalizedWav);
+    }
+
+    @Test
+    public void resolvesNameIgnoringSeriesCodeAndNumbering() throws Exception {
+        Map<String, List<String>> sounds = oneSoundPerSeries();
+        sounds.put("SPD20_PRO_20 pro B",
+                Arrays.asList("01-BD001_Dry-Kick.wav"));
+
+        SPD20ProBackupSoundMapper.Match<String> match =
+                SPD20ProBackupSoundMapper.resolve("SPD-20 Pro BD-001 Dry Kick", 2,
+                        sounds, sound -> sound);
+
+        assertNotNull(match);
+        assertEquals("BD", match.seriesCode);
+        assertEquals(1, match.index);
+        assertEquals("EXACT_NAME", match.matchType);
+        assertEquals("01bd001drykick", match.normalizedWav);
+    }
+
+    @Test
+    public void marksIdBasedResolutionAsFallback() throws Exception {
+        SPD20ProBackupSoundMapper.Match<String> match =
+                SPD20ProBackupSoundMapper.resolve(null, 3, oneSoundPerSeries(),
+                        sound -> sound);
+
+        assertEquals("SN", match.seriesCode);
+        assertEquals("FALLBACK", match.matchType);
+        assertEquals("20pros", match.normalizedWav);
     }
 
     @Test
