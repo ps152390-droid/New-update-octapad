@@ -6547,9 +6547,205 @@ public class MainActivity extends Activity {
             }
             runOnUiThread(() -> {
                 dismissSPD20ProBackupImportProgress();
-                ensureSPD20DatabaseLoaded(() -> showSPD20ProBackupKitPicker(backup));
+                ensureSPD20DatabaseLoaded(() -> importSPD20ProBackupBatch(backup));
             });
         });
+    }
+
+    private static final class PreparedSPD20ProBackupKit {
+        final ArrayList<SPD20ProBackupSoundMapper.Match<InstrumentSound>> bankA =
+                new ArrayList<>(java.util.Collections.nCopies(PAD_COUNT, null));
+        final ArrayList<SPD20ProBackupSoundMapper.Match<InstrumentSound>> bankB =
+                new ArrayList<>(java.util.Collections.nCopies(PAD_COUNT, null));
+    }
+
+    private void importSPD20ProBackupBatch(SPD20ProBackupParser.Backup backup) {
+        spd20ProBackupImportProgress = android.app.ProgressDialog.show(
+                this, "SPD-20 Pro Backup", "Mapping backup kits…", true, false);
+        kitLoadExecutor.execute(() -> {
+            int importedCount = 0;
+            Exception failure = null;
+            boolean noEmptySlots = false;
+            try {
+                ArrayList<SPD20ProBackupSoundMapper.KitTarget> initialTargets =
+                        SPD20ProBackupSoundMapper.assignEmptyKitTargets(backup.kits,
+                                getOccupiedSPD20KitNumbers(), 26, MAX_KITS);
+                if (initialTargets.isEmpty()) {
+                    noEmptySlots = true;
+                } else {
+                    java.util.Map<Integer, PreparedSPD20ProBackupKit> preparedBySourceIndex =
+                            new java.util.HashMap<>();
+                    ArrayList<SPD20ProBackupParser.Kit> sourceKits =
+                            new ArrayList<>(initialTargets.size());
+                    for (int i = 0; i < initialTargets.size(); i++) {
+                        SPD20ProBackupParser.Kit sourceKit = initialTargets.get(i).sourceKit;
+                        PreparedSPD20ProBackupKit prepared =
+                                prepareSPD20ProBackupKit(sourceKit);
+                        preparedBySourceIndex.put(sourceKit.index, prepared);
+                        sourceKits.add(sourceKit);
+                        int progress = i + 1;
+                        runOnUiThread(() -> {
+                            if (spd20ProBackupImportProgress != null) {
+                                spd20ProBackupImportProgress.setMessage(
+                                        "Mapping backup kit " + progress + " of "
+                                                + initialTargets.size() + "…");
+                            }
+                        });
+                    }
+
+                    ArrayList<SPD20ProBackupSoundMapper.KitTarget> targets =
+                            SPD20ProBackupSoundMapper.assignEmptyKitTargets(sourceKits,
+                                    getOccupiedSPD20KitNumbers(), 26, MAX_KITS);
+                    if (targets.isEmpty()) {
+                        noEmptySlots = true;
+                    } else {
+                        SharedPreferences.Editor editor = prefs.edit();
+                        for (SPD20ProBackupSoundMapper.KitTarget target : targets) {
+                            PreparedSPD20ProBackupKit prepared =
+                                    preparedBySourceIndex.get(target.sourceKit.index);
+                            editor.putString("kit_name_" + target.kitNumber,
+                                            target.sourceKit.name)
+                                    .putString("kit_name_B_" + target.kitNumber,
+                                            "B:" + target.sourceKit.name);
+                            for (int pad = 0; pad < PAD_COUNT; pad++) {
+                                SPD20ProBackupParser.Layer layerA = target.sourceKit.bankA[pad];
+                                SPD20ProBackupParser.Layer layerB = target.sourceKit.bankB[pad];
+                                SPD20ProBackupSoundMapper.Match<InstrumentSound> matchA =
+                                        prepared.bankA.get(pad);
+                                SPD20ProBackupSoundMapper.Match<InstrumentSound> matchB =
+                                        prepared.bankB.get(pad);
+                                persistSPD20ProBackupLayer(editor, target.kitNumber, pad,
+                                        false, layerA, matchA);
+                                persistSPD20ProBackupLayer(editor, target.kitNumber, pad,
+                                        true, layerB, matchB);
+                                logSPD20ProBackupLayer(target.kitNumber, false, pad,
+                                        layerA, matchA);
+                                logSPD20ProBackupLayer(target.kitNumber, true, pad,
+                                        layerB, matchB);
+                            }
+                        }
+                        if (!editor.commit()) {
+                            throw new IOException("Could not save imported kits.");
+                        }
+                        importedCount = targets.size();
+                    }
+                }
+            } catch (IOException | RuntimeException error) {
+                Log.e("SPD20_IMPORT", "SPD-20 Pro batch import failed.", error);
+                failure = error;
+            }
+            int completedCount = importedCount;
+            Exception resultFailure = failure;
+            boolean noFreeSlots = noEmptySlots;
+            runOnUiThread(() -> {
+                finishSPD20ProBackupImport();
+                if (resultFailure != null) {
+                    Toast.makeText(this, "SPD-20 Pro backup import failed: "
+                                    + resultFailure.getMessage(), Toast.LENGTH_LONG).show();
+                } else if (noFreeSlots) {
+                    Toast.makeText(this, "No empty kits available from Kit 26 to Kit "
+                                    + MAX_KITS + ".", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Imported " + completedCount
+                                    + " SPD-20 Pro kits into empty slots (Kit 26–"
+                                    + MAX_KITS + ").", Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private java.util.Set<Integer> getOccupiedSPD20KitNumbers() {
+        java.util.Set<Integer> occupied = new java.util.HashSet<>();
+        for (String key : prefs.getAll().keySet()) {
+            String number = null;
+            if (key.startsWith("kit_name_B_")) {
+                number = key.substring("kit_name_B_".length());
+            } else if (key.startsWith("kit_name_")) {
+                number = key.substring("kit_name_".length());
+            } else if (key.startsWith("kit_")) {
+                int separator = key.indexOf('_', "kit_".length());
+                if (separator > 0) number = key.substring("kit_".length(), separator);
+            }
+            if (number == null) continue;
+            try {
+                int kitNumber = Integer.parseInt(number);
+                if (kitNumber >= 26 && kitNumber <= MAX_KITS) occupied.add(kitNumber);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return occupied;
+    }
+
+    private PreparedSPD20ProBackupKit prepareSPD20ProBackupKit(
+            SPD20ProBackupParser.Kit sourceKit) throws IOException {
+        PreparedSPD20ProBackupKit prepared = new PreparedSPD20ProBackupKit();
+        for (int pad = 0; pad < PAD_COUNT; pad++) {
+            SPD20ProBackupParser.Layer layerA = sourceKit.bankA[pad];
+            SPD20ProBackupParser.Layer layerB = sourceKit.bankB[pad];
+            validateSPD20ProBackupPitch(layerA);
+            validateSPD20ProBackupPitch(layerB);
+            prepared.bankA.set(pad, resolveSPD20ProBackupSound(layerA));
+            prepared.bankB.set(pad, resolveSPD20ProBackupSound(layerB));
+        }
+        return prepared;
+    }
+
+    private SPD20ProBackupSoundMapper.Match<InstrumentSound> resolveSPD20ProBackupSound(
+            SPD20ProBackupParser.Layer layer) throws IOException {
+        SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
+                SPD20ProBackupSoundMapper.resolve(layer.instrumentName, layer.instrumentId,
+                        spd20InstrumentSeries, sound -> sound.name);
+        if (match == null && layer.instrumentId != 0) {
+            throw new IOException("No SPD-20 Pro WAV found for instrument ID "
+                    + layer.instrumentId + ".");
+        }
+        if (match != null && match.sound.uri == null) {
+            throw new IOException("SPD-20 Pro WAV has no file URI: " + match.sound.name);
+        }
+        return match;
+    }
+
+    private void persistSPD20ProBackupLayer(SharedPreferences.Editor editor, int kitNumber,
+            int pad, boolean bankB, SPD20ProBackupParser.Layer layer,
+            SPD20ProBackupSoundMapper.Match<InstrumentSound> match) {
+        String prefix = "kit_" + kitNumber + (bankB ? "_B_" : "_");
+        editor.putFloat(prefix + "vol_" + pad,
+                        Math.max(0f, Math.min(1f, layer.volume / 127f)))
+                .putFloat(prefix + "pitch_" + pad,
+                        pitchRatioForProgress(layer.pitchSemitones - PITCH_MIN_SEMITONES))
+                .putBoolean(prefix + "dlyon_" + pad, layer.delayEnabled)
+                .putBoolean(prefix + "dlydry_" + pad, true)
+                .putBoolean(prefix + "dlyfx_" + pad, true)
+                .putFloat(prefix + "dlyt_" + pad, clampDelayTimeMs(layer.delayTimeMs))
+                .putFloat(prefix + "dlyl_" + pad, 0.5f)
+                .putBoolean(prefix + "decayon_" + pad, layer.decay > 0)
+                .putFloat(prefix + "decayms_" + pad, layer.decay);
+        if (match == null) {
+            editor.putString(prefix + "instrument_series_" + pad, SPD20_PRO_ALL_SERIES)
+                    .putInt(prefix + "instrument_index_" + pad, 0)
+                    .remove(prefix + "uri_" + pad)
+                    .remove(prefix + "raw_" + pad);
+        } else {
+            editor.putString(prefix + "instrument_series_" + pad, match.seriesName)
+                    .putInt(prefix + "instrument_index_" + pad, match.index)
+                    .putString(prefix + "uri_" + pad, match.sound.uri.toString())
+                    .remove(prefix + "raw_" + pad);
+        }
+        editor.remove(trimStartKey(bankB, kitNumber, pad))
+                .remove(trimEndKey(bankB, kitNumber, pad))
+                .remove(trimStartFineKey(bankB, kitNumber, pad))
+                .remove(trimEndFineKey(bankB, kitNumber, pad));
+    }
+
+    private void logSPD20ProBackupLayer(int targetKit, boolean bankB, int pad,
+            SPD20ProBackupParser.Layer layer,
+            SPD20ProBackupSoundMapper.Match<InstrumentSound> match) {
+        String series = match == null ? "none"
+                : match.seriesCode + " (" + match.seriesName + ")";
+        String wav = match == null ? "none" : match.sound.name;
+        Log.i("SPD20_IMPORT", "Kit " + targetKit + " Bank " + (bankB ? "B" : "A")
+                + " Pad " + (pad + 1) + " Raw ID=" + layer.instrumentId
+                + " Resolved Series=" + series + " Assigned WAV=" + wav);
     }
 
     private void showSPD20ProBackupKitPicker(SPD20ProBackupParser.Backup backup) {

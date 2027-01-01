@@ -114,9 +114,9 @@ jobs:
           fi
           echo "Debug signing SHA-1: $FINGERPRINT"
 
-      - name: Test SPD-20 Pro backup parser
+      - name: Test SPD-20 Pro backup import
         working-directory: ${{ matrix.project_path }}
-        run: gradle --no-daemon :app:testProDebugUnitTest --tests com.pramod.loopmidi.SPD20ProBackupParserTest
+        run: gradle --no-daemon :app:testProDebugUnitTest --tests com.pramod.loopmidi.SPD20ProBackupParserTest --tests com.pramod.loopmidi.SPD20ProBackupSoundMapperTest
 
       - name: Build Pro flavor APK
         working-directory: ${{ matrix.project_path }}
