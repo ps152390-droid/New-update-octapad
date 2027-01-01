@@ -119,7 +119,8 @@ jobs:
         run: |
           gradle --no-daemon :app:testProDebugUnitTest \
             --tests com.pramod.loopmidi.SPD20ProBackupParserTest \
-            --tests com.pramod.loopmidi.SPD20ProBackupSoundMapperTest
+            --tests com.pramod.loopmidi.SPD20ProBackupSoundMapperTest \
+            --tests com.pramod.loopmidi.SPD20ProInstrumentLookupOrderTest
 
       - name: Build Pro flavor APK
         working-directory: ${{ matrix.project_path }}

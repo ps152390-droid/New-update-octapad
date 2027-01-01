@@ -141,10 +141,8 @@ final class SPD20ProInstrumentLookup {
                             + i + ": " + entry.seriesCode + ".");
                 }
                 while (seriesOrderIndex < SERIES_ORDER.size()
-                        && nextSeriesIndex.getOrDefault(
-                                SERIES_ORDER.get(seriesOrderIndex), 0)
-                                == EXPECTED_SERIES_COUNTS.get(
-                                        SERIES_ORDER.get(seriesOrderIndex))) {
+                        && isSeriesComplete(
+                                SERIES_ORDER.get(seriesOrderIndex), nextSeriesIndex)) {
                     seriesOrderIndex++;
                 }
                 if (seriesOrderIndex >= SERIES_ORDER.size()
@@ -192,6 +190,13 @@ final class SPD20ProInstrumentLookup {
             throw new IOException("Could not parse the SPD-20 Pro lookup table: "
                     + error.getMessage(), error);
         }
+    }
+
+    static boolean isSeriesComplete(String seriesCode, Map<String, Integer> seriesCounts) {
+        Integer actualCount = seriesCounts.get(seriesCode);
+        Integer expectedCount = EXPECTED_SERIES_COUNTS.get(seriesCode);
+        return actualCount != null && expectedCount != null
+                && actualCount.intValue() == expectedCount.intValue();
     }
 
     private static Entry readEntry(JSONObject value) throws JSONException {
