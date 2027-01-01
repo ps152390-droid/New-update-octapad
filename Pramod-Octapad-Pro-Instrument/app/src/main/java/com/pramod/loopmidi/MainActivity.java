@@ -6684,13 +6684,13 @@ public class MainActivity extends Activity {
             SPD20ProBackupParser.Layer layerB = sourceKit.bankB[pad];
             validateSPD20ProBackupPitch(layerA);
             validateSPD20ProBackupPitch(layerB);
-            prepared.bankA.set(pad, resolveSPD20ProBackupSound(layerA));
-            prepared.bankB.set(pad, resolveSPD20ProBackupSound(layerB));
+            prepared.bankA.set(pad, resolveSPD20ProBackupMatch(layerA));
+            prepared.bankB.set(pad, resolveSPD20ProBackupMatch(layerB));
         }
         return prepared;
     }
 
-    private SPD20ProBackupSoundMapper.Match<InstrumentSound> resolveSPD20ProBackupSound(
+    private SPD20ProBackupSoundMapper.Match<InstrumentSound> resolveSPD20ProBackupMatch(
             SPD20ProBackupParser.Layer layer) throws IOException {
         SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
                 SPD20ProBackupSoundMapper.resolve(layer.instrumentName, layer.instrumentId,
