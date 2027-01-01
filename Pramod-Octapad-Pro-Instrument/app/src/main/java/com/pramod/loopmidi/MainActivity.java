@@ -4075,6 +4075,11 @@ public class MainActivity extends Activity {
                 loadedLookup = SPD20ProInstrumentLookup.load(input);
             } catch (IOException error) {
                 Log.e(TAG, "Could not load the SPD-20 Pro instrument lookup", error);
+                Log.e("SPD20_LOOKUP",
+                        "asset=assets/spd20_pro_instrument_lookup.json"
+                                + " error=" + error.getClass().getName()
+                                + ": " + error.getMessage(),
+                        error);
                 runOnUiThread(() -> {
                     spd20ProLookupLoading = false;
                     spd20ProLookupLoadCallbacks.clear();

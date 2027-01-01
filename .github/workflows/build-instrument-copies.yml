@@ -116,11 +116,41 @@ jobs:
 
       - name: Test SPD-20 Pro backup import
         working-directory: ${{ matrix.project_path }}
-        run: gradle --no-daemon :app:testProDebugUnitTest --tests com.pramod.loopmidi.SPD20ProBackupParserTest --tests com.pramod.loopmidi.SPD20ProBackupSoundMapperTest
+        run: |
+          gradle --no-daemon :app:testProDebugUnitTest \
+            --tests com.pramod.loopmidi.SPD20ProBackupParserTest \
+            --tests com.pramod.loopmidi.SPD20ProBackupSoundMapperTest \
+            --tests com.pramod.loopmidi.SPD20ProInstrumentLookupTest
 
       - name: Build Pro flavor APK
         working-directory: ${{ matrix.project_path }}
         run: gradle --no-daemon :app:assembleProDebug
+
+      - name: Verify SPD-20 lookup asset in APK
+        working-directory: ${{ matrix.project_path }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import zipfile
+
+          apk = "app/build/outputs/apk/pro/debug/app-pro-debug.apk"
+          asset = "assets/spd20_pro_instrument_lookup.json"
+          with zipfile.ZipFile(apk) as archive:
+              if asset not in archive.namelist():
+                  raise SystemExit(f"{asset} is missing from {apk}")
+              raw = archive.read(asset)
+          try:
+              lookup = json.loads(raw)
+          except Exception as error:
+              raise SystemExit(f"Invalid lookup JSON in {apk}: {error}")
+          entries = lookup.get("entries")
+          if lookup.get("formatVersion") != 1 or not isinstance(entries, list) or len(entries) != 914:
+              raise SystemExit(
+                  f"Invalid lookup schema in {apk}: formatVersion="
+                  f"{lookup.get('formatVersion')}, entries={len(entries) if isinstance(entries, list) else 'invalid'}"
+              )
+          print(f"Verified {asset}: 914 entries, {len(raw)} bytes")
+          PY
 
       - name: Rename APK
         working-directory: ${{ matrix.project_path }}
