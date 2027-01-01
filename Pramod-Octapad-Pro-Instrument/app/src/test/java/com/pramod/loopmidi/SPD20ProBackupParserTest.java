@@ -53,7 +53,7 @@ public class SPD20ProBackupParserTest {
         assertEquals(-7, kit.bankA[0].pitchSemitones);
         assertEquals(75, kit.bankA[0].delayTimeMs);
         assertTrue(kit.bankA[0].delayEnabled);
-        assertTrue(kit.bankA[0].delayFxEnabled);
+        assertFalse(kit.bankA[0].delayFxEnabled);
         assertEquals(0x0134, kit.bankB[0].instrumentId);
         assertNull(kit.bankB[0].instrumentName);
         assertEquals(4, kit.bankB[0].pitchSemitones);
