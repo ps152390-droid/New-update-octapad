@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT_STEREO_SOUNDS = 5003;
     private static final int REQ_SAVE_ALL_KITS_BACKUP = 5004;
     private static final int REQ_LOAD_ALL_KITS_BACKUP = 5005;
-    private static final int REQ_IMPORT_SPD20_PRO_BACKUP = 5011;
+    private static final int REQ_IMPORT_SPD20_PRO_BACKUP = 5016;
     private static final int REQ_SAVE_FOLDER = 2001;
     private static final String TAG = "MainActivity";
     private static final String[] BUILT_IN_INSTRUMENT_SERIES = {
@@ -7608,6 +7608,23 @@ public class MainActivity extends Activity {
                     .show();
             return;
         }
+        if (requestCode == REQ_IMPORT_SPD20_PRO_BACKUP) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            uri = data.getData();
+            try {
+                int grantFlags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+                if (grantFlags != 0) {
+                    getContentResolver().takePersistableUriPermission(uri, grantFlags);
+                }
+            } catch (SecurityException | IllegalArgumentException error) {
+                Toast.makeText(this, "Storage permission was not granted.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            ensureAudioEngineForPicker();
+            startSPD20ProBackupImport(uri);
+            return;
+        }
         if (this.themeCustomizer != null
                 && this.themeCustomizer.handlesPickerRequest(requestCode)) {
             this.themeCustomizer.handlePickerResult(requestCode, resultCode, data);
@@ -7621,20 +7638,7 @@ public class MainActivity extends Activity {
         // engine here before any audio operation. When onResume() then runs it will
         // see audioEngine != null and call reinitStream() only — the samples loaded
         // below (loadKitFromFolder / loadWavFromUri) remain intact in the engine.
-        if (this.audioEngine == null) {
-            AudioEngine eng = new AudioEngine(this);
-            this.audioEngine = eng;
-            eng.start();
-            // ── Restore existing Bank A+B sounds into the fresh engine ──────────
-            // onStop() destroyed the old engine. We must reload all previously
-            // loaded sounds so that e.g. switching Bank mode then loading a new
-            // folder kit doesn't silently lose the other bank's sounds.
-            try { loadKitFromMemory(this.kitIndex); } catch (Exception ignored) {}
-        }
-        if (requestCode == REQ_IMPORT_SPD20_PRO_BACKUP) {
-            startSPD20ProBackupImport(uri);
-            return;
-        }
+        ensureAudioEngineForPicker();
         try {
             if (requestCode == REQ_PICK_SINGLE_WAV) {
                 int takeFlags = data.getFlags() & 3;
@@ -7681,6 +7685,17 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             e.printStackTrace();
             Toast.makeText(this, "Permission Error: " + e.getMessage(), 0).show();
+        }
+    }
+
+    private void ensureAudioEngineForPicker() {
+        if (audioEngine != null) return;
+        AudioEngine engine = new AudioEngine(this);
+        audioEngine = engine;
+        engine.start();
+        try {
+            loadKitFromMemory(kitIndex);
+        } catch (Exception ignored) {
         }
     }
 
