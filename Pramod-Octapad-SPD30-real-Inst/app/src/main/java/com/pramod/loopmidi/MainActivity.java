@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT_STEREO_SOUNDS = 5003;
     private static final int REQ_SAVE_ALL_KITS_BACKUP = 5004;
     private static final int REQ_LOAD_ALL_KITS_BACKUP = 5005;
+    private static final int REQ_IMPORT_SPD20_PRO_BACKUP = 5011;
     private static final int REQ_SAVE_FOLDER = 2001;
     private static final String TAG = "MainActivity";
     private static final String[] BUILT_IN_INSTRUMENT_SERIES = {
@@ -183,6 +184,8 @@ public class MainActivity extends Activity {
     private android.app.ProgressDialog stereoExportProgress;
     private volatile boolean backupInProgress;
     private android.app.ProgressDialog backupProgress;
+    private volatile boolean spd20ProBackupImportInProgress;
+    private android.app.ProgressDialog spd20ProBackupImportProgress;
     private CheckBox chkDelay;
     private CheckBox chkDecay;
     private View fxControlBar;
@@ -4048,6 +4051,7 @@ public class MainActivity extends Activity {
                     spd20DatabaseLoading = false;
                     spd20DatabaseLoadCallbacks.clear();
                     progress.dismiss();
+                    if (spd20ProBackupImportInProgress) finishSPD20ProBackupImport();
                     Toast.makeText(this, "SPD-20 database could not be loaded",
                             Toast.LENGTH_LONG).show();
                 });
@@ -6442,7 +6446,7 @@ public class MainActivity extends Activity {
     }
 
     private void startStereoKitExportPicker() {
-        if (exportInProgress || backupInProgress) return;
+        if (exportInProgress || backupInProgress || spd20ProBackupImportInProgress) return;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -6456,8 +6460,10 @@ public class MainActivity extends Activity {
     }
 
     private void showKitBackupMenu() {
-        if (backupInProgress || exportInProgress) return;
-        String[] actions = {"Save Kit", "Load Kit", "Save All", "Load All"};
+        if (backupInProgress || exportInProgress || spd20ProBackupImportInProgress) return;
+        String[] actions = {
+                "Save Kit", "Load Kit", "Save All", "Load All", "SPD-20 Pro Backup Import"
+        };
         new AlertDialog.Builder(this)
                 .setTitle("Kit Backup")
                 .setItems(actions, (dialog, which) -> {
@@ -6473,6 +6479,8 @@ public class MainActivity extends Activity {
                         startSaveAllKitsBackupPicker();
                     } else if (which == 3) {
                         startLoadAllKitsBackupPicker();
+                    } else if (which == 4) {
+                        startSPD20ProBackupImportPicker();
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -6507,6 +6515,271 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void startSPD20ProBackupImportPicker() {
+        if (backupInProgress || exportInProgress || spd20ProBackupImportInProgress) return;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_IMPORT_SPD20_PRO_BACKUP);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "No file picker is available for SPD-20 Pro backup import.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startSPD20ProBackupImport(Uri sourceUri) {
+        if (backupInProgress || exportInProgress || spd20ProBackupImportInProgress) return;
+        spd20ProBackupImportInProgress = true;
+        spd20ProBackupImportProgress = android.app.ProgressDialog.show(
+                this, "SPD-20 Pro Backup", "Reading backup file…", true, false);
+        kitLoadExecutor.execute(() -> {
+            SPD20ProBackupParser.Backup backup;
+            try (InputStream input = getContentResolver().openInputStream(sourceUri)) {
+                if (input == null) throw new IOException("Could not open the selected backup.");
+                backup = SPD20ProBackupParser.parse(input);
+            } catch (IOException error) {
+                Log.e(TAG, "Could not parse SPD-20 Pro backup.", error);
+                runOnUiThread(() -> {
+                    finishSPD20ProBackupImport();
+                    Toast.makeText(this, "SPD-20 Pro backup import failed: "
+                                    + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                dismissSPD20ProBackupImportProgress();
+                ensureSPD20DatabaseLoaded(() -> showSPD20ProBackupKitPicker(backup));
+            });
+        });
+    }
+
+    private void showSPD20ProBackupKitPicker(SPD20ProBackupParser.Backup backup) {
+        String[] labels = new String[backup.kits.size()];
+        for (int i = 0; i < backup.kits.size(); i++) {
+            SPD20ProBackupParser.Kit kit = backup.kits.get(i);
+            labels[i] = String.format(java.util.Locale.US, "%03d  %s",
+                    kit.index + 1, kit.name);
+        }
+        boolean[] selected = {false};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Choose a kit from " + backup.model)
+                .setItems(labels, (clickedDialog, which) -> {
+                    selected[0] = true;
+                    importSPD20ProBackupKit(backup.kits.get(which));
+                })
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.setOnDismissListener(dismissed -> {
+            if (!selected[0]) finishSPD20ProBackupImport();
+        });
+        dialog.show();
+    }
+
+    private void importSPD20ProBackupKit(SPD20ProBackupParser.Kit sourceKit) {
+        AudioEngine engine = audioEngine;
+        if (engine == null) {
+            finishSPD20ProBackupImport();
+            Toast.makeText(this, "Audio engine is not ready", Toast.LENGTH_LONG).show();
+            return;
+        }
+        int targetKitA = kitIndex;
+        int targetKitB = kitIndexB;
+        spd20ProBackupImportProgress = android.app.ProgressDialog.show(
+                this, "SPD-20 Pro Backup", "Loading kit sounds…", true, false);
+        kitLoadExecutor.execute(() -> {
+            InstrumentSound[] soundsA = new InstrumentSound[PAD_COUNT];
+            InstrumentSound[] soundsB = new InstrumentSound[PAD_COUNT];
+            AudioEngine.SampleData[] loadedA = new AudioEngine.SampleData[PAD_COUNT];
+            AudioEngine.SampleData[] loadedB = new AudioEngine.SampleData[PAD_COUNT];
+            int[] instrumentIndicesA = new int[PAD_COUNT];
+            int[] instrumentIndicesB = new int[PAD_COUNT];
+            try {
+                for (int pad = 0; pad < PAD_COUNT; pad++) {
+                    soundsA[pad] = resolveSPD20ProBackupSound(sourceKit.bankA[pad]);
+                    soundsB[pad] = resolveSPD20ProBackupSound(sourceKit.bankB[pad]);
+                    if (soundsA[pad] != null) {
+                        instrumentIndicesA[pad] =
+                                findSPD20ProBackupSeriesIndex(soundsA[pad]);
+                        loadedA[pad] = loadSPD20ProBackupSample(engine, pad, soundsA[pad]);
+                    }
+                    if (soundsB[pad] != null) {
+                        instrumentIndicesB[pad] =
+                                findSPD20ProBackupSeriesIndex(soundsB[pad]);
+                        loadedB[pad] = loadSPD20ProBackupSample(engine, pad + 8, soundsB[pad]);
+                    }
+                }
+                for (int pad = 0; pad < PAD_COUNT; pad++) {
+                    validateSPD20ProBackupPitch(sourceKit.bankA[pad]);
+                    validateSPD20ProBackupPitch(sourceKit.bankB[pad]);
+                }
+            } catch (IOException | android.content.res.Resources.NotFoundException error) {
+                Log.e(TAG, "Could not load SPD-20 Pro backup kit " + sourceKit.name, error);
+                runOnUiThread(() -> {
+                    finishSPD20ProBackupImport();
+                    Toast.makeText(this, "SPD-20 Pro backup import failed: "
+                                    + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+
+            runOnUiThread(() -> {
+                if (audioEngine != engine || kitIndex != targetKitA || kitIndexB != targetKitB) {
+                    finishSPD20ProBackupImport();
+                    Toast.makeText(this, "Kit changed before the backup finished loading.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                for (int pad = 0; pad < PAD_COUNT; pad++) {
+                    applySPD20ProBackupLayer(pad, false, sourceKit.bankA[pad],
+                            soundsA[pad], loadedA[pad], instrumentIndicesA[pad], targetKitA);
+                    applySPD20ProBackupLayer(pad, true, sourceKit.bankB[pad],
+                            soundsB[pad], loadedB[pad], instrumentIndicesB[pad], targetKitB);
+                    engine.updatePadPitch(pad, padPitch[pad] * drumMasterPitch);
+                    engine.updatePadPitch(pad + 8, padPitchB[pad] * drumMasterPitch);
+                    engine.updatePadDelay(pad, padDelayOn[pad], padDelayTime[pad],
+                            padDelayLevel[pad], padDelayDryOn[pad], padDelayFxOn[pad]);
+                    engine.updatePadDelay(pad + 8, padDelayOnB[pad], padDelayTimeB[pad],
+                            padDelayLevelB[pad], padDelayDryOnB[pad], padDelayFxOnB[pad]);
+                }
+                loadedSoundKitA = targetKitA;
+                loadedSoundKitB = targetKitB;
+                currentKitName = sourceKit.name;
+                currentKitNameB = "B:" + sourceKit.name;
+                prefs.edit().putString("kit_name_B_" + targetKitB, currentKitNameB).apply();
+                setKitNameDisplay(bankMode == BANK_B ? currentKitNameB : currentKitName);
+                refreshSeekBarsForCurrentBankAndPad();
+                saveKitToMemory(targetKitA);
+                finishSPD20ProBackupImport();
+                Toast.makeText(this, "Imported SPD-20 Pro kit: " + sourceKit.name,
+                        Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private AudioEngine.SampleData loadSPD20ProBackupSample(AudioEngine engine, int slot,
+            InstrumentSound sound) throws IOException {
+        AudioEngine.SampleData sample = sound.uri == null
+                ? engine.loadRawSound(slot, sound.rawResourceId)
+                : engine.loadWavFromUri(slot, sound.uri);
+        if (sample == null) throw new IOException("Could not load " + sound.name);
+        return sample;
+    }
+
+    private InstrumentSound resolveSPD20ProBackupSound(SPD20ProBackupParser.Layer layer)
+            throws IOException {
+        String requestedName = normalizeSPD20ProBackupSoundName(layer.instrumentName);
+        if (requestedName.length() >= 3) {
+            for (java.util.Map.Entry<String, ArrayList<InstrumentSound>> entry
+                    : spd20InstrumentSeries.entrySet()) {
+                if (!entry.getKey().startsWith("SPD20_PRO_")) continue;
+                for (InstrumentSound sound : entry.getValue()) {
+                    if (requestedName.equals(normalizeSPD20ProBackupSoundName(sound.name))) {
+                        return sound;
+                    }
+                }
+            }
+        }
+        if (layer.instrumentId == 0) return null;
+
+        int remainingIndex = layer.instrumentId - 1;
+        for (java.util.Map.Entry<String, ArrayList<InstrumentSound>> entry
+                : spd20InstrumentSeries.entrySet()) {
+            if (!entry.getKey().startsWith("SPD20_PRO_")) continue;
+            if (remainingIndex < entry.getValue().size()) {
+                return entry.getValue().get(remainingIndex);
+            }
+            remainingIndex -= entry.getValue().size();
+        }
+        throw new IOException("No SPD-20 Pro WAV found for instrument ID "
+                + layer.instrumentId + ".");
+    }
+
+    private int findSPD20ProBackupSeriesIndex(InstrumentSound sound) throws IOException {
+        if (sound.seriesName == null) {
+            throw new IOException("No instrument series was found for " + sound.name + ".");
+        }
+        int index = findInstrumentIndex(getInstrumentSounds(sound.seriesName),
+                sound.rawResourceId, sound.uri);
+        if (index == 0) {
+            throw new IOException("Could not determine the instrument series index for "
+                    + sound.name + ".");
+        }
+        return index;
+    }
+
+    private String normalizeSPD20ProBackupSoundName(String name) {
+        if (name == null) return "";
+        String value = name.trim();
+        if (value.toLowerCase(java.util.Locale.US).endsWith(".wav")) {
+            value = value.substring(0, value.length() - 4);
+        }
+        StringBuilder normalized = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char character = Character.toLowerCase(value.charAt(i));
+            if (Character.isLetterOrDigit(character)) normalized.append(character);
+        }
+        return normalized.toString();
+    }
+
+    private void validateSPD20ProBackupPitch(SPD20ProBackupParser.Layer layer)
+            throws IOException {
+        if (layer.pitchSemitones < PITCH_MIN_SEMITONES
+                || layer.pitchSemitones > PITCH_MAX_SEMITONES) {
+            throw new IOException("Pitch is outside the supported range for this app.");
+        }
+    }
+
+    private void applySPD20ProBackupLayer(int pad, boolean bankB,
+            SPD20ProBackupParser.Layer layer, InstrumentSound sound,
+            AudioEngine.SampleData sample, int instrumentIndex, int kitNo) {
+        String series = sound == null ? SPD20_PRO_ALL_SERIES : sound.seriesName;
+        if (bankB) {
+            selectedWavUrisB[pad] = sound == null ? null : sound.uri;
+            selectedRawResIdsB[pad] = sound == null ? 0 : sound.rawResourceId;
+            instrumentSeriesB[pad] = series;
+            instrumentIndexB[pad] = instrumentIndex;
+            samplesB[pad] = sample;
+            padVolumeB[pad] = Math.max(0f, Math.min(1f, layer.volume / 127f));
+            padPitchB[pad] = pitchRatioForProgress(
+                    layer.pitchSemitones - PITCH_MIN_SEMITONES);
+            padDecayOnB[pad] = layer.decay > 0;
+            padDecayMsB[pad] = layer.decay;
+            padDelayOnB[pad] = layer.delayEnabled;
+            padDelayTimeB[pad] = clampDelayTimeMs(layer.delayTimeMs);
+            clearTrimRange(true, kitNo, pad);
+        } else {
+            selectedWavUris[pad] = sound == null ? null : sound.uri;
+            selectedRawResIds[pad] = sound == null ? 0 : sound.rawResourceId;
+            instrumentSeriesA[pad] = series;
+            instrumentIndexA[pad] = instrumentIndex;
+            samples[pad] = sample;
+            padVolume[pad] = Math.max(0f, Math.min(1f, layer.volume / 127f));
+            padPitch[pad] = pitchRatioForProgress(
+                    layer.pitchSemitones - PITCH_MIN_SEMITONES);
+            padDecayOn[pad] = layer.decay > 0;
+            padDecayMs[pad] = layer.decay;
+            padDelayOn[pad] = layer.delayEnabled;
+            padDelayTime[pad] = clampDelayTimeMs(layer.delayTimeMs);
+            clearTrimRange(false, kitNo, pad);
+        }
+    }
+
+    private void dismissSPD20ProBackupImportProgress() {
+        if (spd20ProBackupImportProgress != null
+                && spd20ProBackupImportProgress.isShowing()) {
+            spd20ProBackupImportProgress.dismiss();
+        }
+        spd20ProBackupImportProgress = null;
+    }
+
+    private void finishSPD20ProBackupImport() {
+        dismissSPD20ProBackupImportProgress();
+        spd20ProBackupImportInProgress = false;
+    }
+
     private boolean isKitBackupPreferenceKey(String key) {
         return key.startsWith("kit_")
                 || KEY_KIT_INDEX.equals(key)
@@ -6529,7 +6802,7 @@ public class MainActivity extends Activity {
     }
 
     private void startAllKitsBackup(Uri uri, boolean restore) {
-        if (backupInProgress || exportInProgress) return;
+        if (backupInProgress || exportInProgress || spd20ProBackupImportInProgress) return;
         if (!restore) saveKitToMemory(kitIndex);
         backupInProgress = true;
         backupProgress = new android.app.ProgressDialog(this);
@@ -6898,7 +7171,7 @@ public class MainActivity extends Activity {
     }
 
     private void beginStereoKitExport(Uri destinationTree) {
-        if (exportInProgress || backupInProgress) return;
+        if (exportInProgress || backupInProgress || spd20ProBackupImportInProgress) return;
         AudioEngine engine = audioEngine;
         if (engine == null) {
             Toast.makeText(this, "Audio engine is not ready for sound export.",
@@ -7361,6 +7634,10 @@ public class MainActivity extends Activity {
             // loaded sounds so that e.g. switching Bank mode then loading a new
             // folder kit doesn't silently lose the other bank's sounds.
             try { loadKitFromMemory(this.kitIndex); } catch (Exception ignored) {}
+        }
+        if (requestCode == REQ_IMPORT_SPD20_PRO_BACKUP) {
+            startSPD20ProBackupImport(uri);
+            return;
         }
         try {
             if (requestCode == REQ_PICK_SINGLE_WAV) {
