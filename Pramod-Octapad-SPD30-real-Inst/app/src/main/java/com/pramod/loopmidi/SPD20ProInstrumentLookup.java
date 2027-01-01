@@ -82,7 +82,9 @@ final class SPD20ProInstrumentLookup {
         while ((count = input.read(buffer)) != -1) {
             total += count;
             if (total > MAX_LOOKUP_BYTES) {
-                throw new IOException("The SPD-20 Pro lookup table is unexpectedly large.");
+                throw new IOException("The SPD-20 Pro lookup table is unexpectedly large: "
+                        + "read " + total + " bytes, maximum is "
+                        + MAX_LOOKUP_BYTES + " bytes.");
             }
             output.write(buffer, 0, count);
         }
@@ -121,7 +123,11 @@ final class SPD20ProInstrumentLookup {
             if (!"OFF".equals(off.seriesCode) || !"OFF".equals(off.proCode)
                     || off.seriesIndex0 != 0 || off.seriesIndex1 != 0
                     || off.globalIndex0 != -1 || off.globalIndex1 != 0) {
-                throw new IOException("The SPD-20 Pro lookup table has an invalid OFF entry.");
+                throw new IOException("The SPD-20 Pro lookup table has an invalid OFF entry: "
+                        + "seriesCode=" + off.seriesCode + ", proCode=" + off.proCode
+                        + ", seriesIndex0=" + off.seriesIndex0 + ", seriesIndex1="
+                        + off.seriesIndex1 + ", globalIndex0=" + off.globalIndex0
+                        + ", globalIndex1=" + off.globalIndex1 + ".");
             }
             result.add(off);
 
@@ -131,8 +137,8 @@ final class SPD20ProInstrumentLookup {
                 Entry entry = readEntry(entries.getJSONObject(i));
                 Integer expectedCount = EXPECTED_SERIES_COUNTS.get(entry.seriesCode);
                 if (expectedCount == null) {
-                    throw new IOException("Unknown SPD-20 Pro series in lookup table: "
-                            + entry.seriesCode);
+                    throw new IOException("Unknown SPD-20 Pro series in lookup table at row "
+                            + i + ": " + entry.seriesCode + ".");
                 }
                 while (seriesOrderIndex < SERIES_ORDER.size()
                         && nextSeriesIndex.getOrDefault(
@@ -143,7 +149,11 @@ final class SPD20ProInstrumentLookup {
                 }
                 if (seriesOrderIndex >= SERIES_ORDER.size()
                         || !SERIES_ORDER.get(seriesOrderIndex).equals(entry.seriesCode)) {
-                    throw new IOException("The SPD-20 Pro lookup table is not in series order.");
+                    String expectedSeries = seriesOrderIndex < SERIES_ORDER.size()
+                            ? SERIES_ORDER.get(seriesOrderIndex) : "end of table";
+                    throw new IOException("The SPD-20 Pro lookup table is not in series order "
+                            + "at row " + i + ": found " + entry.seriesCode
+                            + ", expected " + expectedSeries + ".");
                 }
                 int expectedSeriesIndex0 = nextSeriesIndex.containsKey(entry.seriesCode)
                         ? nextSeriesIndex.get(entry.seriesCode) : 0;
