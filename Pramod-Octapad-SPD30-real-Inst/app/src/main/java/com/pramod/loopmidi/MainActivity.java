@@ -375,8 +375,12 @@ public class MainActivity extends Activity {
     private final ArrayList<InstrumentSound> customInstrumentSounds = new ArrayList<>();
     private final java.util.Map<String, ArrayList<InstrumentSound>> spd20InstrumentSeries =
             new java.util.LinkedHashMap<>();
+    private java.util.List<SPD20ProInstrumentLookup.Entry> spd20ProInstrumentLookup =
+            java.util.Collections.emptyList();
     private final ArrayList<Runnable> spd20DatabaseLoadCallbacks = new ArrayList<>();
+    private final ArrayList<Runnable> spd20ProLookupLoadCallbacks = new ArrayList<>();
     private boolean spd20DatabaseLoading;
+    private boolean spd20ProLookupLoading;
     private boolean isSelectingInstrument;
     private AlertDialog instrumentSoundDialog;
     private int instrumentPickerTargetPad;
@@ -4059,6 +4063,42 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void ensureSPD20ProInstrumentLookupLoaded(Runnable onLoaded) {
+        if (!spd20ProInstrumentLookup.isEmpty()) {
+            onLoaded.run();
+            return;
+        }
+        spd20ProLookupLoadCallbacks.add(onLoaded);
+        if (spd20ProLookupLoading) return;
+        spd20ProLookupLoading = true;
+        kitLoadExecutor.execute(() -> {
+            java.util.List<SPD20ProInstrumentLookup.Entry> loadedLookup;
+            try (InputStream input = getAssets().open("spd20_pro_instrument_lookup.json")) {
+                loadedLookup = SPD20ProInstrumentLookup.load(input);
+            } catch (IOException error) {
+                Log.e(TAG, "Could not load the SPD-20 Pro instrument lookup", error);
+                runOnUiThread(() -> {
+                    spd20ProLookupLoading = false;
+                    spd20ProLookupLoadCallbacks.clear();
+                    if (spd20ProBackupImportInProgress) {
+                        finishSPD20ProBackupImport();
+                        Toast.makeText(this, "SPD-20 Pro lookup table could not be loaded",
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+                return;
+            }
+            runOnUiThread(() -> {
+                spd20ProInstrumentLookup = loadedLookup;
+                spd20ProLookupLoading = false;
+                ArrayList<Runnable> callbacks =
+                        new ArrayList<>(spd20ProLookupLoadCallbacks);
+                spd20ProLookupLoadCallbacks.clear();
+                for (Runnable callback : callbacks) callback.run();
+            });
+        });
+    }
+
     private void showInstrumentSeriesMenu() {
         int targetPad = Math.max(0, Math.min(PAD_COUNT - 1, selectedPad));
         ArrayList<String> series = new ArrayList<>();
@@ -6551,7 +6591,9 @@ public class MainActivity extends Activity {
             }
             runOnUiThread(() -> {
                 dismissSPD20ProBackupImportProgress();
-                ensureSPD20DatabaseLoaded(() -> importSPD20ProBackupBatch(backup));
+                ensureSPD20DatabaseLoaded(() ->
+                        ensureSPD20ProInstrumentLookupLoaded(
+                                () -> importSPD20ProBackupBatch(backup)));
             });
         });
     }
@@ -6698,12 +6740,13 @@ public class MainActivity extends Activity {
             SPD20ProBackupParser.Layer layer) throws IOException {
         SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
                 SPD20ProBackupSoundMapper.resolve(layer.instrumentName, layer.instrumentId,
-                        spd20InstrumentSeries, sound -> sound.name);
+                        spd20ProInstrumentLookup, spd20InstrumentSeries,
+                        sound -> sound.name);
         if (match == null && layer.instrumentId != 0) {
             throw new IOException("No SPD-20 Pro WAV found for instrument ID "
                     + layer.instrumentId + ".");
         }
-        if (match != null && match.sound.uri == null) {
+        if (match != null && match.sound != null && match.sound.uri == null) {
             throw new IOException("SPD-20 Pro WAV has no file URI: " + match.sound.name);
         }
         return match;
@@ -6724,7 +6767,7 @@ public class MainActivity extends Activity {
                 .putFloat(prefix + "dlyl_" + pad, 0.5f)
                 .putBoolean(prefix + "decayon_" + pad, layer.decay > 0)
                 .putFloat(prefix + "decayms_" + pad, layer.decay);
-        if (match == null) {
+        if (match == null || match.sound == null) {
             editor.putString(prefix + "instrument_series_" + pad, SPD20_PRO_ALL_SERIES)
                     .putInt(prefix + "instrument_index_" + pad, 0)
                     .remove(prefix + "uri_" + pad)
@@ -6745,16 +6788,19 @@ public class MainActivity extends Activity {
             SPD20ProBackupParser.Layer layer,
             SPD20ProBackupSoundMapper.Match<InstrumentSound> match) {
         String series = match == null ? "none"
+                : "OFF".equals(match.seriesCode) ? "OFF"
                 : match.seriesCode + " (" + match.seriesName + ")";
-        String wav = match == null ? "none" : match.sound.name;
+        String wav = match == null || match.sound == null ? "none" : match.sound.name;
         String normalizedWav = match == null ? "none" : match.normalizedWav;
         String rawName = layer.instrumentName == null ? "none" : layer.instrumentName;
         String matchType = match == null ? "NO_MATCH" : match.matchType;
         Log.i("SPD20_IMPORT", "kitName=" + kitName + " targetKit=" + targetKit
                 + " pad=" + (pad + 1) + " bank=" + (bankB ? "B" : "A")
-                + " rawID=" + layer.instrumentId + " rawName=" + rawName
+                + " rawId=" + layer.instrumentId + " rawName=" + rawName
                 + " resolvedSeries=" + series + " normalizedWav=" + normalizedWav
-                + " assignedWav=" + wav + " matchType=" + matchType);
+                + " matchedTableCode="
+                + (match == null ? "none" : match.matchedTableCode)
+                + " wavName=" + wav + " matchType=" + matchType);
     }
 
     private void showSPD20ProBackupKitPicker(SPD20ProBackupParser.Backup backup) {

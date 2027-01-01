@@ -34,15 +34,17 @@ final class SPD20ProBackupSoundMapper {
         final T sound;
         final String matchType;
         final String normalizedWav;
+        final String matchedTableCode;
 
         Match(String seriesCode, String seriesName, int index, T sound,
-                String matchType, String normalizedWav) {
+                String matchType, String normalizedWav, String matchedTableCode) {
             this.seriesCode = seriesCode;
             this.seriesName = seriesName;
             this.index = index;
             this.sound = sound;
             this.matchType = matchType;
             this.normalizedWav = normalizedWav;
+            this.matchedTableCode = matchedTableCode;
         }
     }
 
@@ -69,6 +71,7 @@ final class SPD20ProBackupSoundMapper {
     private SPD20ProBackupSoundMapper() {}
 
     static <T> Match<T> resolve(String instrumentName, int instrumentId,
+            List<SPD20ProInstrumentLookup.Entry> lookup,
             Map<String, ? extends List<T>> series, Function<T, String> soundName)
             throws IOException {
         validateSeries(series);
@@ -82,30 +85,26 @@ final class SPD20ProBackupSoundMapper {
                     for (int index = 0; index < sounds.size(); index++) {
                         T sound = sounds.get(index);
                         String normalizedWav = normalize(soundName.apply(sound));
-                        if (normalizedRawName.equals(normalizedWav)) {
-                            return new Match<>(group.code, seriesName, index + 1, sound,
-                                    "EXACT_NAME", normalizedWav);
+                        if (namesMatch(normalizedRawName, normalizedWav, group)) {
+                            return wavNameMatch(group, seriesName, index + 1, sound,
+                                    normalizedWav, lookup);
                         }
                     }
                 }
             }
-            for (SeriesGroup group : SERIES_GROUPS) {
-                for (String folder : group.folders) {
-                    String seriesName = "SPD20_PRO_" + folder;
-                    List<T> sounds = series.get(seriesName);
-                    if (sounds == null) continue;
-                    for (int index = 0; index < sounds.size(); index++) {
-                        T sound = sounds.get(index);
-                        String normalizedWav = normalize(soundName.apply(sound));
-                        String rawCore = stripSeriesAndNumbering(normalizedRawName, group);
-                        String wavCore = stripSeriesAndNumbering(normalizedWav, group);
-                        if (rawCore.length() >= 3 && rawCore.equals(wavCore)) {
-                            return new Match<>(group.code, seriesName, index + 1, sound,
-                                    "EXACT_NAME", normalizedWav);
-                        }
-                    }
-                }
+        }
+
+        SPD20ProInstrumentLookup.Entry tableEntry = findByGlobalIndex(instrumentId, lookup);
+        if (tableEntry != null) {
+            if ("OFF".equals(tableEntry.seriesCode)) {
+                return new Match<>("OFF", null, 0, null, "TABLE_INDEX", "off", "OFF");
             }
+            Match<T> tableMatch = resolveTableEntry(tableEntry, series, soundName);
+            if (tableMatch == null) {
+                throw new IOException("No WAV found for SPD-20 Pro instrument "
+                        + tableEntry.proCode + " (" + tableEntry.name + ").");
+            }
+            return tableMatch;
         }
         if (instrumentId <= 0) return null;
 
@@ -118,10 +117,89 @@ final class SPD20ProBackupSoundMapper {
                 if (remainingIndex < sounds.size()) {
                     T sound = sounds.get(remainingIndex);
                     return new Match<>(group.code, seriesName, remainingIndex + 1, sound,
-                            "FALLBACK", normalize(soundName.apply(sound)));
+                            "FALLBACK", normalize(soundName.apply(sound)), "none");
                 }
                 remainingIndex -= sounds.size();
             }
+        }
+        return null;
+    }
+
+    private static SPD20ProInstrumentLookup.Entry findByGlobalIndex(int instrumentId,
+            List<SPD20ProInstrumentLookup.Entry> lookup) {
+        if (instrumentId < 0) return null;
+        for (SPD20ProInstrumentLookup.Entry entry : lookup) {
+            if (entry.globalIndex1 == instrumentId) return entry;
+        }
+        return null;
+    }
+
+    private static <T> Match<T> wavNameMatch(SeriesGroup group, String seriesName, int index,
+            T sound, String normalizedWav, List<SPD20ProInstrumentLookup.Entry> lookup) {
+        SPD20ProInstrumentLookup.Entry entry = findBySeriesIndex(group.code, index, lookup);
+        return new Match<>(group.code, seriesName, index, sound, "WAV_NAME", normalizedWav,
+                entry == null ? "none" : entry.proCode);
+    }
+
+    private static <T> Match<T> resolveTableEntry(
+            SPD20ProInstrumentLookup.Entry entry, Map<String, ? extends List<T>> series,
+            Function<T, String> soundName) throws IOException {
+        SeriesGroup group = findSeriesGroup(entry.seriesCode);
+        if (group == null) return null;
+        for (String folder : group.folders) {
+            String seriesName = "SPD20_PRO_" + folder;
+            List<T> sounds = series.get(seriesName);
+            if (sounds == null) continue;
+            for (int index = 0; index < sounds.size(); index++) {
+                T sound = sounds.get(index);
+                String normalizedWav = normalize(soundName.apply(sound));
+                if (namesMatch(entry.normalizedName, normalizedWav, group)
+                        || containsCode(normalizedWav, entry.proCode)
+                        || containsCode(normalizedWav, entry.legacyCode)) {
+                    return new Match<>(group.code, seriesName, index + 1, sound,
+                            "TABLE_INDEX", normalizedWav, entry.proCode);
+                }
+            }
+        }
+        String preferredSeriesName = "SPD20_PRO_" + group.folders[0];
+        List<T> preferredSounds = series.get(preferredSeriesName);
+        if (preferredSounds != null && entry.seriesIndex0 < preferredSounds.size()) {
+            T sound = preferredSounds.get(entry.seriesIndex0);
+            return new Match<>(group.code, preferredSeriesName, entry.seriesIndex1, sound,
+                    "TABLE_INDEX", normalize(soundName.apply(sound)), entry.proCode);
+        }
+        return null;
+    }
+
+    private static boolean containsCode(String normalizedWav, String code) {
+        if (code == null || code.isEmpty()) return false;
+        String normalizedCode = normalize(code);
+        return normalizedWav.equals(normalizedCode)
+                || normalizedWav.startsWith(normalizedCode)
+                || normalizedWav.endsWith(normalizedCode)
+                || normalizedWav.contains(normalizedCode);
+    }
+
+    private static boolean namesMatch(String first, String second, SeriesGroup group) {
+        if (first.equals(second)) return true;
+        String firstCore = stripSeriesAndNumbering(first, group);
+        String secondCore = stripSeriesAndNumbering(second, group);
+        return firstCore.length() >= 3 && firstCore.equals(secondCore);
+    }
+
+    private static SPD20ProInstrumentLookup.Entry findBySeriesIndex(String seriesCode,
+            int index, List<SPD20ProInstrumentLookup.Entry> lookup) {
+        for (SPD20ProInstrumentLookup.Entry entry : lookup) {
+            if (entry.seriesCode.equals(seriesCode) && entry.seriesIndex1 == index) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static SeriesGroup findSeriesGroup(String seriesCode) {
+        for (SeriesGroup group : SERIES_GROUPS) {
+            if (group.code.equals(seriesCode)) return group;
         }
         return null;
     }
