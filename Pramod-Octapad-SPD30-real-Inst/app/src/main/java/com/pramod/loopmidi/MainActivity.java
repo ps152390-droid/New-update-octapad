@@ -6649,7 +6649,7 @@ public class MainActivity extends Activity {
                 currentKitName = sourceKit.name;
                 currentKitNameB = "B:" + sourceKit.name;
                 prefs.edit().putString("kit_name_B_" + targetKitB, currentKitNameB).apply();
-                setKitNameDisplay(bankMode == BANK_B ? currentKitNameB : currentKitName);
+                updateKitTelemetry();
                 refreshSeekBarsForCurrentBankAndPad();
                 saveKitToMemory(targetKitA);
                 finishSPD20ProBackupImport();
