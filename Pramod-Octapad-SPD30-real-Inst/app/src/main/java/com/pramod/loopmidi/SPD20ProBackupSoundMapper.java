@@ -75,10 +75,10 @@ final class SPD20ProBackupSoundMapper {
             List<SPD20ProInstrumentLookup.Entry> lookup,
             Map<String, ? extends List<T>> series, Function<T, String> soundName)
             throws IOException {
-        validateSeries(series);
         if (instrumentId == 0) {
             return new Match<>("OFF", null, 0, null, "OFF", "off", "OFF");
         }
+        validateSeries(series);
         SPD20ProInstrumentLookup.Entry tableEntry = findByGlobalIndex(instrumentId, lookup);
         if (tableEntry == null || "OFF".equals(tableEntry.seriesCode)) {
             return new Match<>("UNMAPPED", null, 0, null, "UNMAPPED_ID", "",

@@ -1925,6 +1925,7 @@ public class MainActivity extends Activity {
         boolean updateBankA = bankMode != BANK_B;
         if (updateBankA) padDelayOn[pad] = enabled;
         if (updateBankB) padDelayOnB[pad] = enabled;
+        syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
         runOnUiThread(() -> {
             if (pad == selectedPad) refreshSeekBarsForCurrentBankAndPad();
@@ -7000,31 +7001,9 @@ public class MainActivity extends Activity {
 
     private InstrumentSound resolveSPD20ProBackupSound(SPD20ProBackupParser.Layer layer)
             throws IOException {
-        String requestedName = normalizeSPD20ProBackupSoundName(layer.instrumentName);
-        if (requestedName.length() >= 3) {
-            for (java.util.Map.Entry<String, ArrayList<InstrumentSound>> entry
-                    : spd20InstrumentSeries.entrySet()) {
-                if (!entry.getKey().startsWith("SPD20_PRO_")) continue;
-                for (InstrumentSound sound : entry.getValue()) {
-                    if (requestedName.equals(normalizeSPD20ProBackupSoundName(sound.name))) {
-                        return sound;
-                    }
-                }
-            }
-        }
-        if (layer.instrumentId == 0) return null;
-
-        int remainingIndex = layer.instrumentId - 1;
-        for (java.util.Map.Entry<String, ArrayList<InstrumentSound>> entry
-                : spd20InstrumentSeries.entrySet()) {
-            if (!entry.getKey().startsWith("SPD20_PRO_")) continue;
-            if (remainingIndex < entry.getValue().size()) {
-                return entry.getValue().get(remainingIndex);
-            }
-            remainingIndex -= entry.getValue().size();
-        }
-        throw new IOException("No SPD-20 Pro WAV found for instrument ID "
-                + layer.instrumentId + ".");
+        SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
+                resolveSPD20ProBackupMatch(layer);
+        return match == null ? null : match.sound;
     }
 
     private int findSPD20ProBackupSeriesIndex(InstrumentSound sound) throws IOException {
@@ -7038,20 +7017,6 @@ public class MainActivity extends Activity {
                     + sound.name + ".");
         }
         return index;
-    }
-
-    private String normalizeSPD20ProBackupSoundName(String name) {
-        if (name == null) return "";
-        String value = name.trim();
-        if (value.toLowerCase(java.util.Locale.US).endsWith(".wav")) {
-            value = value.substring(0, value.length() - 4);
-        }
-        StringBuilder normalized = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            char character = Character.toLowerCase(value.charAt(i));
-            if (Character.isLetterOrDigit(character)) normalized.append(character);
-        }
-        return normalized.toString();
     }
 
     private void validateSPD20ProBackupPitch(SPD20ProBackupParser.Layer layer)

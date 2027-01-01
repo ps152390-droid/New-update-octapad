@@ -109,6 +109,16 @@ public class SPD20ProBackupSoundMapperTest {
         assertNull(unmapped.sound);
     }
 
+    @Test
+    public void leavesOffPadsSilentEvenWhenSeriesAssetsAreUnavailable() throws Exception {
+        SPD20ProBackupSoundMapper.Match<String> off =
+                SPD20ProBackupSoundMapper.resolve(0, lookupRows(),
+                        new HashMap<>(), sound -> sound);
+
+        assertEquals("OFF", off.matchType);
+        assertNull(off.sound);
+    }
+
     private static List<SPD20ProInstrumentLookup.Entry> lookupRows() {
         return Arrays.asList(
                 new SPD20ProInstrumentLookup.Entry(
