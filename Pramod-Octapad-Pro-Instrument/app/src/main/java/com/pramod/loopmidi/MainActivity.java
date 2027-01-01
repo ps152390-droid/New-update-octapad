@@ -4081,6 +4081,7 @@ public class MainActivity extends Activity {
                     if (spd20ProBackupImportInProgress) {
                         finishSPD20ProBackupImport();
                         Toast.makeText(this, "SPD-20 Pro lookup table could not be loaded",
+                                + ": " + error.getMessage(),
                                 Toast.LENGTH_LONG).show();
                     }
                 });
