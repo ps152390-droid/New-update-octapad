@@ -365,7 +365,10 @@ public class MainActivity extends Activity {
     private View selectedControlView;
     private android.animation.ValueAnimator selectedControlBlink;
     private String activeParameterModePreferenceKey = "active_pad_parameter_mode";
-    private String selectedInstrumentSeries = SPD20_ALL_SERIES;
+    private final String[] instrumentSeriesA = new String[8];
+    private final String[] instrumentSeriesB = new String[8];
+    private final int[] instrumentIndexA = new int[8];
+    private final int[] instrumentIndexB = new int[8];
     private final ArrayList<InstrumentSound> customInstrumentSounds = new ArrayList<>();
     private final java.util.Map<String, ArrayList<InstrumentSound>> spd20InstrumentSeries =
             new java.util.LinkedHashMap<>();
@@ -2589,7 +2592,6 @@ public class MainActivity extends Activity {
         if (activeParameterMode < PARAMETER_INSTRUMENT || activeParameterMode > PARAMETER_KIT) {
             activeParameterMode = defaultParameterMode;
         }
-        this.selectedInstrumentSeries = prefs.getString("instrument_series", SPD20_ALL_SERIES);
         loadCustomInstrumentSounds();
         // txtBrand auto-size to fit screen — no marquee scroll needed
         this.txtKitName = (TextView) findViewById(R.id.txtKitName);
@@ -3568,26 +3570,7 @@ public class MainActivity extends Activity {
         if (txtSelectedPad != null) txtSelectedPad.setText("Selected: PAD " + (pad + 1));
 
         if (activeParameterMode == PARAMETER_INSTRUMENT) {
-            ArrayList<InstrumentSound> sounds = getInstrumentSounds(selectedInstrumentSeries);
-            if (sounds.isEmpty()) {
-                Toast.makeText(this, "No sounds in this instrument series", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            boolean bankB = bankMode == BANK_B;
-            int currentRaw = bankB ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
-            Uri currentUri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
-            int current = 0;
-            for (int i = 0; i < sounds.size(); i++) {
-                InstrumentSound sound = sounds.get(i);
-                if ((sound.rawResourceId != 0 && sound.rawResourceId == currentRaw)
-                        || (sound.uri != null && sound.uri.equals(currentUri))) {
-                    current = i + 1;
-                    break;
-                }
-            }
-            int next = Math.max(0, Math.min(sounds.size(), current + amount));
-            if (next == 0) muteInstrumentSound(pad);
-            else applyInstrumentSound(pad, sounds.get(next - 1));
+            stepInstrumentSelection(pad, amount);
             return;
         }
 
@@ -3953,6 +3936,7 @@ public class MainActivity extends Activity {
         if (bankB) {
             selectedWavUrisB[pad] = null;
             selectedRawResIdsB[pad] = rawId;
+            instrumentIndexB[pad] = 0;
             padVolumeB[pad] = 0.8f;
             padPitchB[pad] = 1f;
             padDelayOnB[pad] = false;
@@ -3969,6 +3953,7 @@ public class MainActivity extends Activity {
         } else {
             selectedWavUris[pad] = null;
             selectedRawResIds[pad] = rawId;
+            instrumentIndexA[pad] = 0;
             padVolume[pad] = 0.8f;
             padPitch[pad] = 1f;
             padDelayOn[pad] = false;
@@ -4139,15 +4124,15 @@ public class MainActivity extends Activity {
     }
 
     private void selectInstrumentSeries(String series, int targetPad) {
-        selectedInstrumentSeries = series;
-        prefs.edit().putString("instrument_series", series).apply();
+        selectedPad = targetPad;
+        activePadFocus = targetPad;
         updateKitTelemetry();
         ArrayList<InstrumentSound> sounds = getInstrumentSounds(series);
         if (sounds.isEmpty()) {
             Toast.makeText(this, "No sounds in this instrument series", Toast.LENGTH_SHORT).show();
             return;
         }
-        applyInstrumentSound(targetPad, sounds.get(0));
+        applyInstrumentSound(targetPad, sounds.get(0), series);
     }
 
     private void showParameterModeDialog() {
@@ -4188,7 +4173,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSelectedInstrumentSoundList(int targetPad) {
-        String series = selectedInstrumentSeries;
+        String series = getInstrumentSeriesForPad(targetPad, bankMode == BANK_B);
         if ("Imported".equals(series)
                 || java.util.Arrays.asList(BUILT_IN_INSTRUMENT_SERIES)
                         .contains(series)) {
@@ -4216,7 +4201,7 @@ public class MainActivity extends Activity {
                 .setItems(labels, (clickedDialog, which) ->
                         {
                             if (which == 0) muteInstrumentSound(targetPad);
-                            else applyInstrumentSound(targetPad, sounds.get(which - 1));
+                            else applyInstrumentSound(targetPad, sounds.get(which - 1), series);
                         })
                 .setNegativeButton("Back", (clickedDialog, which) -> {
                     if (series.startsWith("SPD20_PRO_")) {
@@ -4275,6 +4260,85 @@ public class MainActivity extends Activity {
         return sounds;
     }
 
+    private ArrayList<String> getInstrumentSeriesNames() {
+        ArrayList<String> series = new ArrayList<>();
+        series.addAll(spd20InstrumentSeries.keySet());
+        for (String builtIn : BUILT_IN_INSTRUMENT_SERIES) {
+            if (!series.contains(builtIn)) series.add(builtIn);
+        }
+        if (!customInstrumentSounds.isEmpty()) series.add("Imported");
+        return series;
+    }
+
+    private String getInstrumentSeriesForPad(int pad, boolean bankB) {
+        if (pad < 0 || pad >= 8) return SPD20_ALL_SERIES;
+        String series = bankB ? instrumentSeriesB[pad] : instrumentSeriesA[pad];
+        return series == null || series.isEmpty()
+                ? prefs.getString("instrument_series", SPD20_ALL_SERIES) : series;
+    }
+
+    private int getInstrumentIndexForPad(int pad, boolean bankB) {
+        if (pad < 0 || pad >= 8) return 0;
+        return Math.max(0, bankB ? instrumentIndexB[pad] : instrumentIndexA[pad]);
+    }
+
+    private int findInstrumentIndex(ArrayList<InstrumentSound> sounds, int rawId, Uri uri) {
+        for (int index = 0; index < sounds.size(); index++) {
+            InstrumentSound sound = sounds.get(index);
+            if ((sound.rawResourceId != 0 && sound.rawResourceId == rawId)
+                    || (sound.uri != null && sound.uri.equals(uri))) {
+                return index + 1;
+            }
+        }
+        return 0;
+    }
+
+    private void stepInstrumentSelection(int pad, int amount) {
+        ArrayList<String> seriesNames = getInstrumentSeriesNames();
+        if (seriesNames.isEmpty()) {
+            Toast.makeText(this, "No instrument series available", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean bankB = bankMode == BANK_B;
+        String series = getInstrumentSeriesForPad(pad, bankB);
+        int seriesIndex = seriesNames.indexOf(series);
+        if (seriesIndex < 0) seriesIndex = 0;
+        int instrumentIndex = getInstrumentIndexForPad(pad, bankB);
+        ArrayList<InstrumentSound> sounds = getInstrumentSounds(seriesNames.get(seriesIndex));
+        int rawId = bankB ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
+        Uri uri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
+        if (instrumentIndex == 0 || instrumentIndex > sounds.size()) {
+            instrumentIndex = findInstrumentIndex(sounds, rawId, uri);
+        }
+        while (amount > 0) {
+            if (instrumentIndex < sounds.size()) {
+                instrumentIndex++;
+            } else {
+                seriesIndex = (seriesIndex + 1) % seriesNames.size();
+                sounds = getInstrumentSounds(seriesNames.get(seriesIndex));
+                instrumentIndex = sounds.isEmpty() ? 0 : 1;
+            }
+            amount--;
+        }
+        while (amount < 0) {
+            if (instrumentIndex > 1) {
+                instrumentIndex--;
+            } else {
+                seriesIndex = (seriesIndex - 1 + seriesNames.size()) % seriesNames.size();
+                sounds = getInstrumentSounds(seriesNames.get(seriesIndex));
+                instrumentIndex = sounds.size();
+            }
+            amount++;
+        }
+        if (sounds.isEmpty() || instrumentIndex < 1 || instrumentIndex > sounds.size()) {
+            Toast.makeText(this, "No sounds in the selected instrument series",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String targetSeries = seriesNames.get(seriesIndex);
+        applyInstrumentSound(pad, sounds.get(instrumentIndex - 1), targetSeries);
+    }
+
     private void bindInstrumentSoundSelectionListener() {
         if (txtKitTelemetry == null) return;
         txtKitTelemetry.setOnClickListener(v -> {
@@ -4295,7 +4359,8 @@ public class MainActivity extends Activity {
                 && !getSelectedPadDecayEnabled() && !getSelectedPadDelayEnabled()) {
             int rawId = bankB ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
             Uri uri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
-            ArrayList<InstrumentSound> sounds = getInstrumentSounds(selectedInstrumentSeries);
+            String selectedSeries = getInstrumentSeriesForPad(pad, bankB);
+            ArrayList<InstrumentSound> sounds = getInstrumentSounds(selectedSeries);
             InstrumentSound selectedSound = null;
             int selectedIndex = -1;
             for (int i = 0; i < sounds.size(); i++) {
@@ -4309,7 +4374,7 @@ public class MainActivity extends Activity {
             }
 
             String seriesName = selectedSound != null && selectedSound.seriesName != null
-                    ? selectedSound.seriesName : selectedInstrumentSeries;
+                    ? selectedSound.seriesName : selectedSeries;
             ArrayList<InstrumentSound> seriesSounds = selectedSound != null
                     && selectedSound.seriesName != null
                     ? spd20InstrumentSeries.get(selectedSound.seriesName) : sounds;
@@ -4377,20 +4442,14 @@ public class MainActivity extends Activity {
             mode = "Kit Change";
             value = "Kit " + (bankB ? kitIndexB : kitIndex);
         } else if (activeParameterMode == PARAMETER_INSTRUMENT) {
-            mode = "Instrument · " + selectedInstrumentSeries;
+            String series = getInstrumentSeriesForPad(pad, bankB);
+            mode = "Instrument · " + series;
             int rawId = bankB ? selectedRawResIdsB[pad] : selectedRawResIds[pad];
             Uri uri = bankB ? selectedWavUrisB[pad] : selectedWavUris[pad];
-            ArrayList<InstrumentSound> sounds = getInstrumentSounds(selectedInstrumentSeries);
-            int selected = -1;
-            for (int i = 0; i < sounds.size(); i++) {
-                InstrumentSound sound = sounds.get(i);
-                if ((sound.rawResourceId != 0 && sound.rawResourceId == rawId)
-                        || (sound.uri != null && sound.uri.equals(uri))) {
-                    selected = i;
-                    break;
-                }
-            }
-            value = selected < 0 ? "Unassigned" : (selected + 1) + "/" + sounds.size();
+            ArrayList<InstrumentSound> sounds = getInstrumentSounds(series);
+            int selected = getInstrumentIndexForPad(pad, bankB);
+            if (selected == 0) selected = findInstrumentIndex(sounds, rawId, uri);
+            value = selected == 0 ? "Unassigned" : selected + "/" + sounds.size();
         } else if (activeParameterMode == PARAMETER_VOLUME) {
             mode = "Volume";
             value = Math.round((bankB ? padVolumeB[pad] : padVolume[pad]) * 100f) + "%";
@@ -4487,17 +4546,17 @@ public class MainActivity extends Activity {
             uriTexts.add(uriText);
             editor.putString("instrument_custom_name_" + uriText, sound.name);
         }
-        editor.putStringSet("instrument_custom_uris", uriTexts)
-                .putString("instrument_series", "Imported").apply();
+        editor.putStringSet("instrument_custom_uris", uriTexts).apply();
         loadCustomInstrumentSounds();
         int targetPad = Math.max(0,
                 Math.min(PAD_COUNT - 1, instrumentPickerTargetPad));
         selectInstrumentSeries("Imported", targetPad);
-        showInstrumentSoundList(targetPad, selectedInstrumentSeries);
+        showInstrumentSoundList(targetPad, "Imported");
     }
 
-    private void applyInstrumentSound(int pad, InstrumentSound sound) {
+    private void applyInstrumentSound(int pad, InstrumentSound sound, String series) {
         if (pad < 0 || pad >= PAD_COUNT) return;
+        final String selectedSeries = sound.seriesName != null ? sound.seriesName : series;
         final AudioEngine engine = audioEngine;
         if (engine == null) {
             Toast.makeText(this, "Audio engine is not ready", Toast.LENGTH_LONG).show();
@@ -4537,6 +4596,9 @@ public class MainActivity extends Activity {
                 if (loadBankA && kitIndex == kitA) {
                     selectedWavUris[targetPad] = sound.uri;
                     selectedRawResIds[targetPad] = sound.rawResourceId;
+                    instrumentSeriesA[targetPad] = selectedSeries;
+                    instrumentIndexA[targetPad] = Math.max(1, findInstrumentIndex(
+                            getInstrumentSounds(selectedSeries), sound.rawResourceId, sound.uri));
                     samples[targetPad] = loadedA;
                     loadedSoundKitA = kitA;
                     clearTrimRange(false, kitA, targetPad);
@@ -4545,6 +4607,9 @@ public class MainActivity extends Activity {
                 if (loadBankB && kitIndexB == kitB) {
                     selectedWavUrisB[targetPad] = sound.uri;
                     selectedRawResIdsB[targetPad] = sound.rawResourceId;
+                    instrumentSeriesB[targetPad] = selectedSeries;
+                    instrumentIndexB[targetPad] = Math.max(1, findInstrumentIndex(
+                            getInstrumentSounds(selectedSeries), sound.rawResourceId, sound.uri));
                     samplesB[targetPad] = loadedB;
                     loadedSoundKitB = kitB;
                     clearTrimRange(true, kitB, targetPad);
@@ -4573,6 +4638,7 @@ public class MainActivity extends Activity {
             if (audioEngine != null) audioEngine.stopPad(pad);
             selectedWavUris[pad] = null;
             selectedRawResIds[pad] = 0;
+            instrumentIndexA[pad] = 0;
             samples[pad] = null;
             clearTrimRange(false, kitIndex, pad);
         }
@@ -4580,6 +4646,7 @@ public class MainActivity extends Activity {
             if (audioEngine != null) audioEngine.stopPad(pad + 8);
             selectedWavUrisB[pad] = null;
             selectedRawResIdsB[pad] = 0;
+            instrumentIndexB[pad] = 0;
             samplesB[pad] = null;
             clearTrimRange(true, kitIndexB, pad);
         }
@@ -5545,6 +5612,8 @@ public class MainActivity extends Activity {
             Uri srcUri = this.selectedWavUrisB[fromPad];
             this.selectedWavUrisB[toPad]  = srcUri;
             this.selectedRawResIdsB[toPad] = this.selectedRawResIdsB[fromPad];
+            this.instrumentSeriesB[toPad] = this.instrumentSeriesB[fromPad];
+            this.instrumentIndexB[toPad] = this.instrumentIndexB[fromPad];
             this.padVolumeB[toPad]     = this.padVolumeB[fromPad];
             this.padPitchB[toPad]      = this.padPitchB[fromPad];
             this.padDelayOnB[toPad]    = this.padDelayOnB[fromPad];
@@ -5578,6 +5647,8 @@ public class MainActivity extends Activity {
             uriArr[toPad] = uri;
             int[] iArr = this.selectedRawResIds;
             iArr[toPad] = iArr[fromPad];
+            this.instrumentSeriesA[toPad] = this.instrumentSeriesA[fromPad];
+            this.instrumentIndexA[toPad] = this.instrumentIndexA[fromPad];
             float[] fArr = this.padVolume;
             fArr[toPad] = fArr[fromPad];
             float[] fArr2 = this.padPitch;
@@ -5634,6 +5705,12 @@ public class MainActivity extends Activity {
                 int tempRaw = this.selectedRawResIdsB[padA];
                 this.selectedRawResIdsB[padA] = this.selectedRawResIdsB[padB];
                 this.selectedRawResIdsB[padB] = tempRaw;
+                String tempSeries = this.instrumentSeriesB[padA];
+                this.instrumentSeriesB[padA] = this.instrumentSeriesB[padB];
+                this.instrumentSeriesB[padB] = tempSeries;
+                int tempInstrumentIndex = this.instrumentIndexB[padA];
+                this.instrumentIndexB[padA] = this.instrumentIndexB[padB];
+                this.instrumentIndexB[padB] = tempInstrumentIndex;
                 float tempVol = this.padVolumeB[padA];
                 this.padVolumeB[padA] = this.padVolumeB[padB];
                 this.padVolumeB[padB] = tempVol;
@@ -5691,6 +5768,12 @@ public class MainActivity extends Activity {
                 int tempRaw = iArr[padA];
                 iArr[padA] = iArr[padB];
                 iArr[padB] = tempRaw;
+                String tempSeries = this.instrumentSeriesA[padA];
+                this.instrumentSeriesA[padA] = this.instrumentSeriesA[padB];
+                this.instrumentSeriesA[padB] = tempSeries;
+                int tempInstrumentIndex = this.instrumentIndexA[padA];
+                this.instrumentIndexA[padA] = this.instrumentIndexA[padB];
+                this.instrumentIndexA[padB] = tempInstrumentIndex;
                 float[] fArr = this.padVolume;
                 float tempVol = fArr[padA]; fArr[padA] = fArr[padB]; fArr[padB] = tempVol;
                 float[] fArr2 = this.padPitch;
@@ -5945,11 +6028,13 @@ public class MainActivity extends Activity {
                 if (bankB) {
                     selectedWavUrisB[padIndex] = uri;
                     selectedRawResIdsB[padIndex] = 0;
+                    instrumentIndexB[padIndex] = 0;
                     samplesB[padIndex] = sample;
                     loadedSoundKitB = kitNo;
                 } else {
                     selectedWavUris[padIndex] = uri;
                     selectedRawResIds[padIndex] = 0;
+                    instrumentIndexA[padIndex] = 0;
                     samples[padIndex] = sample;
                     loadedSoundKitA = kitNo;
                 }
@@ -7402,6 +7487,10 @@ public class MainActivity extends Activity {
             // loading this exact kit. The arrays still contain the previous kit
             // during a kit switch, so writing them here corrupts the new kit.
             if (this.loadedSoundKitA == kitNo) {
+                String seriesKey = "kit_" + kitNo + "_instrument_series_" + i;
+                if (instrumentSeriesA[i] != null) editor.putString(seriesKey, instrumentSeriesA[i]);
+                else editor.remove(seriesKey);
+                editor.putInt("kit_" + kitNo + "_instrument_index_" + i, instrumentIndexA[i]);
                 if (this.selectedWavUris[i] != null) {
                     editor.putString("kit_" + kitNo + "_uri_" + i, this.selectedWavUris[i].toString());
                     editor.remove("kit_" + kitNo + "_raw_" + i);
@@ -7431,6 +7520,10 @@ public class MainActivity extends Activity {
             editor.putFloat("kit_" + kB + "_B_pan_" + i,  this.padPanB[i]);
             editor.putInt("kit_" + kB + "_B_choke_" + i, this.padChokeGroupB[i]);
             if (this.loadedSoundKitB == kB) {
+                String seriesKeyB = "kit_" + kB + "_B_instrument_series_" + i;
+                if (instrumentSeriesB[i] != null) editor.putString(seriesKeyB, instrumentSeriesB[i]);
+                else editor.remove(seriesKeyB);
+                editor.putInt("kit_" + kB + "_B_instrument_index_" + i, instrumentIndexB[i]);
                 if (this.selectedWavUrisB[i] != null) {
                     editor.putString("kit_" + kB + "_B_uri_" + i, this.selectedWavUrisB[i].toString());
                     editor.remove("kit_" + kB + "_B_raw_" + i);
@@ -7477,6 +7570,11 @@ public class MainActivity extends Activity {
         Log.i(TAG, "loadKitFromMemory: kitA=" + kitNo + " '" + this.currentKitName + "' kitB=" + this.kitIndexB + " '" + this.currentKitNameB + "'");
 
         for (int i = 0; i < 8; i++) {
+            this.instrumentSeriesA[i] = this.prefs.getString(
+                    "kit_" + kitNo + "_instrument_series_" + i,
+                    this.prefs.getString("instrument_series", SPD20_ALL_SERIES));
+            this.instrumentIndexA[i] = this.prefs.getInt(
+                    "kit_" + kitNo + "_instrument_index_" + i, 0);
             this.padVolume[i] = this.prefs.getFloat("kit_" + kitNo + "_vol_" + i, 0.8f);
             this.padPitch[i] = this.prefs.getFloat("kit_" + kitNo + "_pitch_" + i, 1.0f);
             this.padDelayOn[i] = this.prefs.getBoolean("kit_" + kitNo + "_dlyon_" + i, false);
@@ -7500,6 +7598,11 @@ public class MainActivity extends Activity {
 
         int kB = this.kitIndexB;
         for (int i = 0; i < 8; i++) {
+            this.instrumentSeriesB[i] = this.prefs.getString(
+                    "kit_" + kB + "_B_instrument_series_" + i,
+                    this.prefs.getString("instrument_series", SPD20_ALL_SERIES));
+            this.instrumentIndexB[i] = this.prefs.getInt(
+                    "kit_" + kB + "_B_instrument_index_" + i, 0);
             this.padVolumeB[i]     = this.prefs.getFloat("kit_" + kB + "_B_vol_" + i, 0.8f);
             this.padPitchB[i]      = this.prefs.getFloat("kit_" + kB + "_B_pitch_" + i, 1.0f);
             this.padDelayOnB[i]    = this.prefs.getBoolean("kit_" + kB + "_B_dlyon_" + i, false);
@@ -7835,6 +7938,10 @@ public class MainActivity extends Activity {
                     JSONArray bankBGain = jsonData.optJSONArray("bankBGain");
                     JSONArray bankBPan = jsonData.optJSONArray("bankBPan");
                     JSONArray bankBChokeGroup = jsonData.optJSONArray("bankBChokeGroup");
+                    JSONArray instrumentSeries = jsonData.optJSONArray("instrumentSeries");
+                    JSONArray instrumentIndex = jsonData.optJSONArray("instrumentIndex");
+                    JSONArray bankBInstrumentSeries = jsonData.optJSONArray("bankBInstrumentSeries");
+                    JSONArray bankBInstrumentIndex = jsonData.optJSONArray("bankBInstrumentIndex");
                     JSONArray dlyLArray2 = jsonData.optJSONArray("delayLevel");
                     JSONArray dlyLArray3 = jsonData.optJSONArray("eqHigh");
                     JSONArray eqHArray2 = jsonData.optJSONArray("eqMid");
@@ -7857,6 +7964,13 @@ public class MainActivity extends Activity {
                                 float eqL   = eqLArray   != null ? (float) eqLArray.getDouble(i3)   : 0f;
                                 int   choke = chokeArray != null ? chokeArray.getInt(i3)             : 0;
                                 if (loadIntoA) {
+                                    String restoredSeries = instrumentSeries != null
+                                            ? instrumentSeries.optString(i3, "") : "";
+                                    this.instrumentSeriesA[i3] = restoredSeries.isEmpty()
+                                            ? prefs.getString("instrument_series", SPD20_ALL_SERIES)
+                                            : restoredSeries;
+                                    this.instrumentIndexA[i3] = instrumentIndex != null
+                                            ? instrumentIndex.optInt(i3, 0) : 0;
                                     this.padVolume[i3]     = vol;
                                     this.padPitch[i3]      = pitch;
                                     this.padDelayOn[i3]    = dlyOn;
@@ -7872,6 +7986,13 @@ public class MainActivity extends Activity {
                                     this.padChokeGroup[i3] = choke;
                                 }
                                 if (loadIntoB) {
+                                    String restoredSeries = bankBInstrumentSeries != null
+                                            ? bankBInstrumentSeries.optString(i3, "") : "";
+                                    this.instrumentSeriesB[i3] = restoredSeries.isEmpty()
+                                            ? prefs.getString("instrument_series", SPD20_ALL_SERIES)
+                                            : restoredSeries;
+                                    this.instrumentIndexB[i3] = bankBInstrumentIndex != null
+                                            ? bankBInstrumentIndex.optInt(i3, 0) : 0;
                                     this.padVolumeB[i3]     = bankBVolume != null ? (float) bankBVolume.getDouble(i3) : vol;
                                     this.padPitchB[i3]      = bankBPitch != null ? (float) bankBPitch.getDouble(i3) : pitch;
                                     this.padDelayOnB[i3]    = bankBDelayOn != null ? bankBDelayOn.getBoolean(i3) : dlyOn;
@@ -8176,6 +8297,10 @@ public class MainActivity extends Activity {
                     JSONArray bankBGain = new JSONArray();
                     JSONArray bankBPan = new JSONArray();
                     JSONArray bankBChokeGroup = new JSONArray();
+                    JSONArray instrumentSeries = new JSONArray();
+                    JSONArray instrumentIndex = new JSONArray();
+                    JSONArray bankBInstrumentSeries = new JSONArray();
+                    JSONArray bankBInstrumentIndex = new JSONArray();
                     JSONArray instrumentFiles = new JSONArray();
                     JSONArray bankBInstrumentFiles = new JSONArray();
                     int i = 8;
@@ -8195,6 +8320,12 @@ public class MainActivity extends Activity {
                         bankBGain.put(this.padGainB[pad]);
                         bankBPan.put(this.padPanB[pad]);
                         bankBChokeGroup.put(this.padChokeGroupB[pad]);
+                        instrumentSeries.put(this.instrumentSeriesA[pad] == null
+                                ? "" : this.instrumentSeriesA[pad]);
+                        instrumentIndex.put(this.instrumentIndexA[pad]);
+                        bankBInstrumentSeries.put(this.instrumentSeriesB[pad] == null
+                                ? "" : this.instrumentSeriesB[pad]);
+                        bankBInstrumentIndex.put(this.instrumentIndexB[pad]);
                         instrumentFiles.put(this.selectedWavUris[pad] != null
                                 || this.selectedRawResIds[pad] != 0
                                 ? KitManager.DEFAULT_WAV_NAMES[pad] : "");
@@ -8317,6 +8448,10 @@ public class MainActivity extends Activity {
                     jsonData.put("bankBGain", bankBGain);
                     jsonData.put("bankBPan", bankBPan);
                     jsonData.put("bankBChokeGroup", bankBChokeGroup);
+                    jsonData.put("instrumentSeries", instrumentSeries);
+                    jsonData.put("instrumentIndex", instrumentIndex);
+                    jsonData.put("bankBInstrumentSeries", bankBInstrumentSeries);
+                    jsonData.put("bankBInstrumentIndex", bankBInstrumentIndex);
                     jsonData.put("instrumentFiles", instrumentFiles);
                     jsonData.put("bankBInstrumentFiles", bankBInstrumentFiles);
                     OutputStream out = getContentResolver().openOutputStream(dataFile22.getUri());
