@@ -10,113 +10,70 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 
 public class SPD20ProBackupSoundMapperTest {
     @Test
-    public void resolvesIdsBySeriesCountsIncludingBothBdFolders() throws Exception {
+    public void resolvesGlobalIdOnlyThroughExactLegacyOrProCode() throws Exception {
         Map<String, List<String>> sounds = oneSoundPerSeries();
+        sounds.put("SPD20_PRO_20 pro B", Arrays.asList("01-b01.wav"));
+        sounds.put("SPD20_PRO_20 pro S", Arrays.asList("SN001.wav"));
 
         SPD20ProBackupSoundMapper.Match<String> firstBd =
-                SPD20ProBackupSoundMapper.resolve(null, 1, emptyLookup(), sounds,
-                        sound -> sound);
-        SPD20ProBackupSoundMapper.Match<String> secondBdFolder =
-                SPD20ProBackupSoundMapper.resolve(null, 2, emptyLookup(), sounds,
-                        sound -> sound);
+                SPD20ProBackupSoundMapper.resolve(1, lookupRows(), sounds, sound -> sound);
         SPD20ProBackupSoundMapper.Match<String> firstSn =
-                SPD20ProBackupSoundMapper.resolve(null, 3, emptyLookup(), sounds,
-                        sound -> sound);
-
-        assertEquals("BD", firstBd.seriesCode);
-        assertEquals("SPD20_PRO_20 pro B", firstBd.seriesName);
-        assertEquals("SPD20_PRO_20 pro kick b", secondBdFolder.seriesName);
-        assertEquals("SN", firstSn.seriesCode);
-    }
-
-    @Test
-    public void resolvesExactNameAfterCaseSpaceAndUnderscoreNormalization() throws Exception {
-        Map<String, List<String>> sounds = oneSoundPerSeries();
-        sounds.put("SPD20_PRO_20 pro B", Arrays.asList("BD_001  Kick.WAV"));
-
-        SPD20ProBackupSoundMapper.Match<String> match =
-                SPD20ProBackupSoundMapper.resolve("bd 001_kick.wav", 2, emptyLookup(), sounds,
-                        sound -> sound);
-
-        assertNotNull(match);
-        assertEquals("BD", match.seriesCode);
-        assertEquals(1, match.index);
-        assertEquals("BD_001  Kick.WAV", match.sound);
-        assertEquals("WAV_NAME", match.matchType);
-        assertEquals("bd001kick", match.normalizedWav);
-    }
-
-    @Test
-    public void resolvesNameIgnoringSeriesCodeAndNumbering() throws Exception {
-        Map<String, List<String>> sounds = oneSoundPerSeries();
-        sounds.put("SPD20_PRO_20 pro B",
-                Arrays.asList("01-BD001_Dry-Kick.wav"));
-
-        SPD20ProBackupSoundMapper.Match<String> match =
-                SPD20ProBackupSoundMapper.resolve("SPD-20 Pro BD-001 Dry Kick", 2,
-                        emptyLookup(), sounds, sound -> sound);
-
-        assertNotNull(match);
-        assertEquals("BD", match.seriesCode);
-        assertEquals(1, match.index);
-        assertEquals("WAV_NAME", match.matchType);
-        assertEquals("01bd001drykick", match.normalizedWav);
-    }
-
-    @Test
-    public void resolvesGlobalTableIndexAndLegacyCodeBeforeSeriesFallback() throws Exception {
-        Map<String, List<String>> sounds = oneSoundPerSeries();
-        sounds.put("SPD20_PRO_20 pro B", Arrays.asList("01-B01.wav"));
-        sounds.put("SPD20_PRO_20 pro S", Arrays.asList("01-S01.wav"));
-
-        SPD20ProBackupSoundMapper.Match<String> firstBd =
-                SPD20ProBackupSoundMapper.resolve(null, 1, lookupRows(), sounds,
-                        sound -> sound);
-        SPD20ProBackupSoundMapper.Match<String> firstSn =
-                SPD20ProBackupSoundMapper.resolve(null, 56, lookupRows(), sounds,
-                        sound -> sound);
+                SPD20ProBackupSoundMapper.resolve(56, lookupRows(), sounds, sound -> sound);
 
         assertEquals("BD", firstBd.seriesCode);
         assertEquals("BD001", firstBd.matchedTableCode);
-        assertEquals("TABLE_INDEX", firstBd.matchType);
-        assertEquals("01-B01.wav", firstBd.sound);
+        assertEquals("EXACT_CODE", firstBd.matchType);
+        assertEquals("01-b01.wav", firstBd.sound);
         assertEquals("SN", firstSn.seriesCode);
         assertEquals("SN001", firstSn.matchedTableCode);
-        assertEquals("TABLE_INDEX", firstSn.matchType);
-        assertEquals("01-S01.wav", firstSn.sound);
-
-        SPD20ProBackupSoundMapper.Match<String> off =
-                SPD20ProBackupSoundMapper.resolve(null, 0, lookupRows(), sounds,
-                        sound -> sound);
-        assertEquals("OFF", off.matchedTableCode);
-        assertEquals("TABLE_INDEX", off.matchType);
-        assertNull(off.sound);
-
-        SPD20ProBackupSoundMapper.Match<String> unmapped =
-                SPD20ProBackupSoundMapper.resolve(null, 2, lookupRows(), sounds,
-                        sound -> sound);
-        assertEquals("FALLBACK", unmapped.matchType);
-        assertEquals("none", unmapped.matchedTableCode);
+        assertEquals("EXACT_CODE", firstSn.matchType);
+        assertEquals("SN001.wav", firstSn.sound);
     }
 
     @Test
-    public void marksIdBasedResolutionAsFallback() throws Exception {
-        SPD20ProBackupSoundMapper.Match<String> match =
-                SPD20ProBackupSoundMapper.resolve(null, 3, emptyLookup(),
-                        oneSoundPerSeries(), sound -> sound);
+    public void doesNotUseInstrumentNameOrPartialCodeWhenNoExactTokenExists() throws Exception {
+        Map<String, List<String>> sounds = oneSoundPerSeries();
+        sounds.put("SPD20_PRO_20 pro B", Arrays.asList("Dry Kick.wav", "01-b010.wav"));
 
-        assertEquals("SN", match.seriesCode);
-        assertEquals("FALLBACK", match.matchType);
-        assertEquals("20pros", match.normalizedWav);
+        SPD20ProBackupSoundMapper.Match<String> unresolved =
+                SPD20ProBackupSoundMapper.resolve(1, lookupRows(), sounds, sound -> sound);
+
+        assertNull(unresolved.sound);
+        assertEquals("BD001", unresolved.matchedTableCode);
+        assertEquals("NO_EXACT_CODE_MATCH", unresolved.matchType);
     }
 
-    private static List<SPD20ProInstrumentLookup.Entry> emptyLookup() {
-        return java.util.Collections.emptyList();
+    @Test
+    public void doesNotChooseBetweenDuplicateExactCodeWavs() throws Exception {
+        Map<String, List<String>> sounds = oneSoundPerSeries();
+        sounds.put("SPD20_PRO_20 pro B", Arrays.asList("01-B01.wav"));
+        sounds.put("SPD20_PRO_20 pro kick b", Arrays.asList("alternate-B01.wav"));
+
+        SPD20ProBackupSoundMapper.Match<String> unresolved =
+                SPD20ProBackupSoundMapper.resolve(1, lookupRows(), sounds, sound -> sound);
+
+        assertNull(unresolved.sound);
+        assertEquals("AMBIGUOUS_CODE_MATCH", unresolved.matchType);
+    }
+
+    @Test
+    public void leavesOffAndOutOfTableIdsUnassignedWithoutFallback() throws Exception {
+        Map<String, List<String>> sounds = oneSoundPerSeries();
+        SPD20ProBackupSoundMapper.Match<String> off =
+                SPD20ProBackupSoundMapper.resolve(0, lookupRows(), sounds, sound -> sound);
+        assertEquals("OFF", off.matchedTableCode);
+        assertEquals("OFF", off.matchType);
+        assertNull(off.sound);
+
+        SPD20ProBackupSoundMapper.Match<String> unmapped =
+                SPD20ProBackupSoundMapper.resolve(933, lookupRows(), sounds, sound -> sound);
+        assertEquals("UNMAPPED_ID", unmapped.matchType);
+        assertEquals("none", unmapped.matchedTableCode);
+        assertNull(unmapped.sound);
     }
 
     private static List<SPD20ProInstrumentLookup.Entry> lookupRows() {

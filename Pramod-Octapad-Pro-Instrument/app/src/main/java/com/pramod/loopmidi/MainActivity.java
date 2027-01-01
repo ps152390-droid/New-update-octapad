@@ -6606,6 +6606,7 @@ public class MainActivity extends Activity {
                 this, "SPD-20 Pro Backup", "Mapping backup kits…", true, false);
         kitLoadExecutor.execute(() -> {
             int importedCount = 0;
+            int unresolvedSoundCount = 0;
             Exception failure = null;
             boolean noEmptySlots = false;
             try {
@@ -6623,6 +6624,14 @@ public class MainActivity extends Activity {
                         SPD20ProBackupParser.Kit sourceKit = initialTargets.get(i).sourceKit;
                         PreparedSPD20ProBackupKit prepared =
                                 prepareSPD20ProBackupKit(sourceKit);
+                        for (int pad = 0; pad < PAD_COUNT; pad++) {
+                            if (isUnresolvedSPD20ProBackupMatch(prepared.bankA.get(pad))) {
+                                unresolvedSoundCount++;
+                            }
+                            if (isUnresolvedSPD20ProBackupMatch(prepared.bankB.get(pad))) {
+                                unresolvedSoundCount++;
+                            }
+                        }
                         preparedBySourceIndex.put(sourceKit.index, prepared);
                         sourceKits.add(sourceKit);
                         int progress = i + 1;
@@ -6677,6 +6686,7 @@ public class MainActivity extends Activity {
                 failure = error;
             }
             int completedCount = importedCount;
+            int unresolvedSounds = unresolvedSoundCount;
             Exception resultFailure = failure;
             boolean noFreeSlots = noEmptySlots;
             runOnUiThread(() -> {
@@ -6687,6 +6697,13 @@ public class MainActivity extends Activity {
                 } else if (noFreeSlots) {
                     Toast.makeText(this, "No empty kits available from Kit 26 to Kit "
                                     + MAX_KITS + ".", Toast.LENGTH_LONG).show();
+                } else if (unresolvedSounds > 0) {
+                    Toast.makeText(this, "Imported " + completedCount
+                                    + " SPD-20 Pro kits into empty slots (Kit 26–"
+                                    + MAX_KITS + "). Exact-code WAVs were unavailable or "
+                                    + "ambiguous for " + unresolvedSounds
+                                    + " pads; those pads were left silent.",
+                            Toast.LENGTH_LONG).show();
                 } else {
                     Toast.makeText(this, "Imported " + completedCount
                                     + " SPD-20 Pro kits into empty slots (Kit 26–"
@@ -6735,17 +6752,18 @@ public class MainActivity extends Activity {
     private SPD20ProBackupSoundMapper.Match<InstrumentSound> resolveSPD20ProBackupMatch(
             SPD20ProBackupParser.Layer layer) throws IOException {
         SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
-                SPD20ProBackupSoundMapper.resolve(layer.instrumentName, layer.instrumentId,
+                SPD20ProBackupSoundMapper.resolve(layer.instrumentId,
                         spd20ProInstrumentLookup, spd20InstrumentSeries,
                         sound -> sound.name);
-        if (match == null && layer.instrumentId != 0) {
-            throw new IOException("No SPD-20 Pro WAV found for instrument ID "
-                    + layer.instrumentId + ".");
-        }
         if (match != null && match.sound != null && match.sound.uri == null) {
             throw new IOException("SPD-20 Pro WAV has no file URI: " + match.sound.name);
         }
         return match;
+    }
+
+    private static boolean isUnresolvedSPD20ProBackupMatch(
+            SPD20ProBackupSoundMapper.Match<InstrumentSound> match) {
+        return match != null && match.sound == null && !"OFF".equals(match.seriesCode);
     }
 
     private void persistSPD20ProBackupLayer(SharedPreferences.Editor editor, int kitNumber,
@@ -6785,6 +6803,7 @@ public class MainActivity extends Activity {
             SPD20ProBackupSoundMapper.Match<InstrumentSound> match) {
         String series = match == null ? "none"
                 : "OFF".equals(match.seriesCode) ? "OFF"
+                : match.seriesName == null ? match.seriesCode
                 : match.seriesCode + " (" + match.seriesName + ")";
         String wav = match == null || match.sound == null ? "none" : match.sound.name;
         String normalizedWav = match == null ? "none" : match.normalizedWav;
