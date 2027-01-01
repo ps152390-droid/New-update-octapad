@@ -71,8 +71,11 @@ public class SPD20ProBackupParserTest {
         data[bankA + 22] = 1;
         data[bankA + 23] = 0;
         int bankB = KITS_OFFSET + 0x3A0;
+        putUnsignedShortLittleEndian(data, bankB, 0x0134);
         data[bankB + 18] = 127;
         data[bankB + 23] = 1;
+        int unassignedPad = KITS_OFFSET + 0x220 + 24;
+        data[unassignedPad + 23] = 1;
 
         SPD20ProBackupParser.Backup backup = SPD20ProBackupParser.parse(
                 new ByteArrayInputStream(data));
@@ -81,6 +84,8 @@ public class SPD20ProBackupParserTest {
         assertEquals(100, PadDecay.fromBackupValue(backup.kits.get(0).bankB[0].decay));
         assertTrue(backup.kits.get(0).bankA[0].delayEnabled);
         assertFalse(backup.kits.get(0).bankA[0].delayFxEnabled);
+        assertFalse(backup.kits.get(0).bankA[1].delayFxEnabled);
+        assertTrue(backup.kits.get(0).bankB[0].delayFxEnabled);
         assertEquals(1f, PadDecay.releaseMillis(0), 0f);
         assertEquals(500f, PadDecay.releaseMillis(50), 0f);
         assertEquals(1000f, PadDecay.releaseMillis(100), 0f);

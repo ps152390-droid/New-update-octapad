@@ -491,7 +491,7 @@ public class AudioEngine {
                            int chokeGroup, float attackMs, float releaseMs, float pan) {
         playSample(padIndex, sample, volume, speed, pitch, loopMode,
                 delayOn, delayMs, delayLevel, eqLow, eqMid, eqHigh,
-                chokeGroup, attackMs, releaseMs, pan, true, true);
+                chokeGroup, attackMs, releaseMs, pan, true, false);
     }
 
     public void playSample(int padIndex, SampleData sample,
@@ -586,7 +586,7 @@ public class AudioEngine {
     }
 
     public void updatePadDelay(int padIndex, boolean delayOn, float delayMs, float delayLevel) {
-        updatePadDelay(padIndex, delayOn, delayMs, delayLevel, true, true);
+        updatePadDelay(padIndex, delayOn, delayMs, delayLevel, true, false);
     }
 
     public void updatePadDelay(int padIndex, boolean delayOn, float delayMs, float delayLevel,

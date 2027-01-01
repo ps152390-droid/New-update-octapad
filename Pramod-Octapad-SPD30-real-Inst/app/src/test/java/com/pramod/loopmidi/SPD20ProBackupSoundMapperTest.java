@@ -48,16 +48,49 @@ public class SPD20ProBackupSoundMapperTest {
     }
 
     @Test
-    public void doesNotChooseBetweenDuplicateExactCodeWavs() throws Exception {
+    public void prefersCanonicalBdFolderWhenAliasHasSameCode() throws Exception {
         Map<String, List<String>> sounds = oneSoundPerSeries();
         sounds.put("SPD20_PRO_20 pro B", Arrays.asList("01-B01.wav"));
         sounds.put("SPD20_PRO_20 pro kick b", Arrays.asList("alternate-B01.wav"));
 
-        SPD20ProBackupSoundMapper.Match<String> unresolved =
+        SPD20ProBackupSoundMapper.Match<String> resolved =
                 SPD20ProBackupSoundMapper.resolve(1, lookupRows(), sounds, sound -> sound);
 
-        assertNull(unresolved.sound);
-        assertEquals("AMBIGUOUS_CODE_MATCH", unresolved.matchType);
+        assertEquals("01-B01.wav", resolved.sound);
+        assertEquals("SPD20_PRO_20 pro B", resolved.seriesName);
+        assertEquals("EXACT_CODE", resolved.matchType);
+    }
+
+    @Test
+    public void resolvesEveryBdProCodeFromCanonicalFolderDespiteDuplicateAlias() throws Exception {
+        Map<String, List<String>> sounds = oneSoundPerSeries();
+        ArrayList<SPD20ProInstrumentLookup.Entry> lookup = new ArrayList<>();
+        lookup.add(new SPD20ProInstrumentLookup.Entry(
+                "OFF", 0, 0, -1, 0, "OFF", null, "OFF", "off"));
+        ArrayList<String> canonical = new ArrayList<>();
+        ArrayList<String> alias = new ArrayList<>();
+        for (int index = 0; index < 55; index++) {
+            String code = String.format(java.util.Locale.US, "BD%03d", index + 1);
+            lookup.add(new SPD20ProInstrumentLookup.Entry(
+                    "BD", index, index + 1, index, index + 1, code, null,
+                    "Kick " + (index + 1), "kick" + (index + 1)));
+            canonical.add(code + " Kick.wav");
+            alias.add(code + " Kick alias.wav");
+        }
+        sounds.put("SPD20_PRO_20 pro B", canonical);
+        sounds.put("SPD20_PRO_20 pro kick b", alias);
+
+        for (int instrumentId = 1; instrumentId <= 55; instrumentId++) {
+            SPD20ProBackupSoundMapper.Match<String> match =
+                    SPD20ProBackupSoundMapper.resolve(
+                            instrumentId, lookup, sounds, sound -> sound);
+            assertEquals("BD", match.seriesCode);
+            assertEquals(String.format(java.util.Locale.US, "BD%03d", instrumentId),
+                    match.matchedTableCode);
+            assertEquals("SPD20_PRO_20 pro B", match.seriesName);
+            assertEquals(String.format(java.util.Locale.US, "BD%03d Kick.wav", instrumentId),
+                    match.sound);
+        }
     }
 
     @Test

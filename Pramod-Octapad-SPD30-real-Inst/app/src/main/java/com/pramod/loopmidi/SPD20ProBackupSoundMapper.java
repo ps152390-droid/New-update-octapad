@@ -9,7 +9,8 @@ import java.util.function.Function;
 
 final class SPD20ProBackupSoundMapper {
     private static final SeriesGroup[] SERIES_GROUPS = {
-            new SeriesGroup("BD", "20 pro B", "20 pro kick b"),
+            // The kick-b alias repeats these codes with different WAV data.
+            new SeriesGroup("BD", "20 pro B"),
             new SeriesGroup("SN", "20 pro S"),
             new SeriesGroup("TM", "20 pro T"),
             new SeriesGroup("HH", "20 pro h"),
