@@ -106,7 +106,6 @@ android {
         }
         pro {
             res.srcDirs += ['src/drum_sounds']
-            assets.srcDirs += ['src/main/assets']
         }
     }
 
