@@ -155,6 +155,7 @@ final class SPD20ProBackupParser {
             if (character < 32 || character > 126) return null;
             value.append((char) character);
         }
-        return value.toString().trim();
+        String result = value.toString().trim();
+        return result.isEmpty() ? null : result;
     }
 }
