@@ -92,8 +92,8 @@
             <LinearLayout android:gravity="center" android:orientation="vertical" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
                 <TextView android:textSize="9sp" android:textStyle="bold" android:textColor="#ffffffff" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RELEASE"/>
                 <LinearLayout android:gravity="center_vertical" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
-                    <SeekBar android:id="@+id/seekRelease" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="500"/>
-                    <TextView android:id="@+id/txtReleaseValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="4dp" android:text="0%" android:textColor="#FF83F4FF" android:textSize="8sp" android:textStyle="bold"/>
+                    <SeekBar android:id="@+id/seekRelease" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:max="100"/>
+                    <TextView android:id="@+id/txtReleaseValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="4dp" android:text="50%" android:textColor="#FF83F4FF" android:textSize="8sp" android:textStyle="bold"/>
                 </LinearLayout>
             </LinearLayout>
             <View android:background="#ff444444" android:layout_width="1dp" android:layout_height="match_parent" android:layout_margin="4dp"/>

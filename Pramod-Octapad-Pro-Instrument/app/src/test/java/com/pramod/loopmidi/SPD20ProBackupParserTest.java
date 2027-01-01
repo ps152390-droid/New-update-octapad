@@ -53,10 +53,39 @@ public class SPD20ProBackupParserTest {
         assertEquals(-7, kit.bankA[0].pitchSemitones);
         assertEquals(75, kit.bankA[0].delayTimeMs);
         assertTrue(kit.bankA[0].delayEnabled);
+        assertTrue(kit.bankA[0].delayFxEnabled);
         assertEquals(0x0134, kit.bankB[0].instrumentId);
         assertNull(kit.bankB[0].instrumentName);
         assertEquals(4, kit.bankB[0].pitchSemitones);
         assertFalse(kit.bankB[0].delayEnabled);
+        assertFalse(kit.bankB[0].delayFxEnabled);
+    }
+
+    @Test
+    public void mapsBackupDecayAroundNormalCenterAndKeepsFxPerLayer() throws Exception {
+        byte[] data = new byte[REQUIRED_SIZE];
+        putAscii(data, 0, "SPD20PBK");
+        putAscii(data, 0x80, "SPD-20");
+        int bankA = KITS_OFFSET + 0x220;
+        data[bankA + 18] = 100;
+        data[bankA + 22] = 1;
+        data[bankA + 23] = 0;
+        int bankB = KITS_OFFSET + 0x3A0;
+        data[bankB + 18] = 127;
+        data[bankB + 23] = 1;
+
+        SPD20ProBackupParser.Backup backup = SPD20ProBackupParser.parse(
+                new ByteArrayInputStream(data));
+
+        assertEquals(50, PadDecay.fromBackupValue(backup.kits.get(0).bankA[0].decay));
+        assertEquals(100, PadDecay.fromBackupValue(backup.kits.get(0).bankB[0].decay));
+        assertTrue(backup.kits.get(0).bankA[0].delayEnabled);
+        assertFalse(backup.kits.get(0).bankA[0].delayFxEnabled);
+        assertEquals(1f, PadDecay.releaseMillis(0), 0f);
+        assertEquals(500f, PadDecay.releaseMillis(50), 0f);
+        assertEquals(1000f, PadDecay.releaseMillis(100), 0f);
+        assertEquals(50f, PadDecay.migrateLegacyValue(0), 0f);
+        assertEquals(50f, PadDecay.migrateLegacyValue(100), 0f);
     }
 
     @Test(expected = IOException.class)

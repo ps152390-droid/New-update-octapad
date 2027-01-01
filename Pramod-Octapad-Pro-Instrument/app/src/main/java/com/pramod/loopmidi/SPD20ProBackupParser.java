@@ -32,9 +32,11 @@ final class SPD20ProBackupParser {
         final int pitchSemitones;
         final int delayTimeMs;
         final boolean delayEnabled;
+        final boolean delayFxEnabled;
 
         Layer(int instrumentId, String instrumentName, int volume, int decay,
-                int pitchSemitones, int delayTimeMs, boolean delayEnabled) {
+                int pitchSemitones, int delayTimeMs, boolean delayEnabled,
+                boolean delayFxEnabled) {
             this.instrumentId = instrumentId;
             this.instrumentName = instrumentName;
             this.volume = volume;
@@ -42,6 +44,7 @@ final class SPD20ProBackupParser {
             this.pitchSemitones = pitchSemitones;
             this.delayTimeMs = delayTimeMs;
             this.delayEnabled = delayEnabled;
+            this.delayFxEnabled = delayFxEnabled;
         }
     }
 
@@ -132,9 +135,10 @@ final class SPD20ProBackupParser {
             int delayTimeMs = unsignedByte(data[layerPosition + 21]);
             boolean delayEnabled = data[layerPosition + 22] != 0
                     || data[layerPosition + 23] != 0;
+            boolean delayFxEnabled = data[layerPosition + 23] != 0;
             layers[pad] = new Layer(instrumentId,
                     readAscii(data, namePosition, KIT_NAME_LENGTH), volume, decay,
-                    pitch, delayTimeMs, delayEnabled);
+                    pitch, delayTimeMs, delayEnabled, delayFxEnabled);
         }
         return layers;
     }
