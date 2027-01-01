@@ -3767,7 +3767,7 @@ public class MainActivity extends Activity {
     private boolean getSelectedPadDelayFxEnabled() {
         return bankMode == BANK_B ? padDelayFxOnB[selectedPad]
                 : bankMode == LAYER_AB
-                ? padDelayFxOn[selectedPad] && padDelayFxOnB[selectedPad]
+                ? padDelayFxOn[selectedPad] || padDelayFxOnB[selectedPad]
                 : padDelayFxOn[selectedPad];
     }
 
@@ -7065,6 +7065,9 @@ public class MainActivity extends Activity {
     private void applySPD20ProBackupLayer(int pad, boolean bankB,
             SPD20ProBackupParser.Layer layer, InstrumentSound sound,
             AudioEngine.SampleData sample, int instrumentIndex, int kitNo) {
+        if (bankB && sample == null && audioEngine != null) {
+            audioEngine.clearPadSample(pad + 8);
+        }
         String series = sound == null ? SPD20_PRO_ALL_SERIES : sound.seriesName;
         if (bankB) {
             selectedWavUrisB[pad] = sound == null ? null : sound.uri;
@@ -8264,8 +8267,6 @@ public class MainActivity extends Activity {
         final int kA = kitNo, kBk = this.kitIndexB;
         final int fallbackPresetA = (kitNo >= 1 && kitNo <= this.presetKitNames.length)
                 ? kitNo - 1 : -1;
-        final int fallbackPresetB = (kBk >= 1 && kBk <= this.presetKitNames.length)
-                ? kBk - 1 : -1;
         this.loadedSoundKitA = -1;
         this.loadedSoundKitB = -1;
         // Persist the loaded kit index every time a kit is loaded — regardless of
@@ -8276,11 +8277,11 @@ public class MainActivity extends Activity {
         prefs.edit().putInt(KEY_KIT_INDEX, kitNo)
                 .putInt("kit_index_B", kitNo).commit();
         this.kitLoadExecutor.execute(() ->
-                loadKitSamplesBackground(kA, kBk, gen, fallbackPresetA, fallbackPresetB));
+                loadKitSamplesBackground(kA, kBk, gen, fallbackPresetA));
     }
 
     private void loadKitSamplesBackground(final int kitNo, final int kitB, final int gen,
-                                          final int fallbackPresetA, final int fallbackPresetB) {
+                                          final int fallbackPresetA) {
         final AudioEngine engine = this.audioEngine;
         if (engine == null) return;
         final Uri[]     urisA = new Uri[8];
@@ -8336,7 +8337,7 @@ public class MainActivity extends Activity {
             try {
                 String uriBStr = this.prefs.getString("kit_" + kitB + "_B_uri_" + i, null);
                 int rawBResId  = this.prefs.getInt("kit_" + kitB + "_B_raw_" + i, 0);
-                if (fallbackPresetB < 0 && rawBResId == this.presetKits[0][i]) {
+                if (rawBResId == this.presetKits[0][i]) {
                     this.prefs.edit().remove("kit_" + kitB + "_B_raw_" + i).apply();
                     rawBResId = 0;
                 }
@@ -8350,17 +8351,6 @@ public class MainActivity extends Activity {
                 } else if (rawBResId != 0) {
                     rawsB[i] = rawBResId;
                     pcmsB[i] = engine.decodeRawToPcm(rawBResId);
-                } else if (fallbackPresetB >= 0) {
-                    rawsB[i] = this.presetKits[fallbackPresetB][i];
-                    pcmsB[i] = engine.decodeRawToPcm(rawsB[i]);
-                }
-                if ((pcmsB[i] == null || pcmsB[i].length == 0) && fallbackPresetB >= 0) {
-                    int fallbackRaw = this.presetKits[fallbackPresetB][i];
-                    short[] fallbackPcm = engine.decodeRawToPcm(fallbackRaw);
-                    if (fallbackPcm != null && fallbackPcm.length > 0) {
-                        pcmsB[i] = fallbackPcm;
-                        if (urisB[i] == null) rawsB[i] = fallbackRaw;
-                    }
                 }
                 if (pcmsB[i] != null && pcmsB[i].length > 0) {
                     pcmsB[i] = trimPcmForPad(pcmsB[i], true, kitB, i);
@@ -8385,7 +8375,10 @@ public class MainActivity extends Activity {
                     engine.uploadPcm(i + 8, pcmsB[i]);
                     AudioEngine.SampleData sd = new AudioEngine.SampleData(); sd.uri = urisB[i]; sd.soundId = i + 8; sd.loaded = true;
                     this.samplesB[i] = sd;
-                } else { this.samplesB[i] = null; }
+                } else {
+                    engine.clearPadSample(i + 8);
+                    this.samplesB[i] = null;
+                }
                 pcmsB[i] = null;
             }
             // Publish ownership only after both banks have been atomically
@@ -8444,8 +8437,6 @@ public class MainActivity extends Activity {
             boolean loadIntoB = (bankMode == BANK_B || bankMode == LAYER_AB || hasBankBData);
             int fallbackPresetA = (this.kitIndex >= 1 && this.kitIndex <= this.presetKitNames.length)
                     ? this.kitIndex - 1 : -1;
-            int fallbackPresetB = (this.kitIndexB >= 1 && this.kitIndexB <= this.presetKitNames.length)
-                    ? this.kitIndexB - 1 : -1;
             int i2 = 0;
             while (true) {
                 i = 8;
@@ -8471,19 +8462,19 @@ public class MainActivity extends Activity {
                     if (this.samples[i2] != null) this.audioEngine.preloadSample(this.samples[i2]);
                 }
                 if (loadIntoB) {
-                    DocumentFile bankBSound = wavB != null ? wavB : hasBankBData ? null : wavA;
+                    DocumentFile bankBSound = wavB;
                     if (bankBSound != null) {
                         this.selectedWavUrisB[i2] = bankBSound.getUri();
                         this.selectedRawResIdsB[i2] = 0;
                         this.samplesB[i2] = this.audioEngine.loadWavFromUri(i2 + 8, bankBSound.getUri());
                     } else {
-                        int rawIdB = !hasBankBData && fallbackPresetB >= 0
-                                ? this.presetKits[fallbackPresetB][i2] : 0;
+                        int rawIdB = 0;
                         this.selectedWavUrisB[i2] = null;
                         this.selectedRawResIdsB[i2] = rawIdB;
                         this.samplesB[i2] = rawIdB != 0
                                 ? this.audioEngine.loadRawSound(i2 + 8, rawIdB) : null;
                     }
+                    if (this.samplesB[i2] == null) this.audioEngine.clearPadSample(i2 + 8);
                     if (this.samplesB[i2] != null) this.audioEngine.preloadSample(this.samplesB[i2]);
                 }
                 i2++;
@@ -8635,8 +8626,7 @@ public class MainActivity extends Activity {
                                             ? bankBDelayDry.getBoolean(i3)
                                             : dlyDryArray == null || dlyDryArray.getBoolean(i3);
                                     this.padDelayFxOnB[i3] = bankBDelayFx != null
-                                            ? bankBDelayFx.getBoolean(i3)
-                                            : dlyFxArray != null && dlyFxArray.getBoolean(i3);
+                                            && bankBDelayFx.getBoolean(i3);
                                     this.padDelayTimeB[i3]  = bankBDelayTime != null
                                             ? clampDelayTimeMs((float) bankBDelayTime.getDouble(i3))
                                             : dlyT;
@@ -8780,7 +8770,7 @@ public class MainActivity extends Activity {
         AudioEngine engine = this.audioEngine;
         if (engine == null) return;
         int kitNo = bankA ? this.kitIndex : this.kitIndexB;
-        int fallbackPreset = (kitNo >= 1 && kitNo <= this.presetKitNames.length)
+        int fallbackPreset = bankA && kitNo >= 1 && kitNo <= this.presetKitNames.length
                 ? kitNo - 1 : -1;
         for (int i = 0; i < 8; i++) {
             String uriStr = this.prefs.getString(
@@ -8800,6 +8790,7 @@ public class MainActivity extends Activity {
             } else {
                 this.selectedWavUrisB[i] = savedUri;
                 this.selectedRawResIdsB[i] = rawId;
+                this.samplesB[i] = null;
             }
             try {
                 if (uriStr != null) {
@@ -8838,6 +8829,7 @@ public class MainActivity extends Activity {
                     if (sd != null) { engine.preloadSample(sd); if (bankA) this.samples[i] = sd; else this.samplesB[i] = sd; }
                 }
             } catch (Exception ignored) {}
+            if (!bankA && this.samplesB[i] == null) engine.clearPadSample(padIdx);
         }
         if (bankA) this.loadedSoundKitA = kitNo;
         else this.loadedSoundKitB = kitNo;

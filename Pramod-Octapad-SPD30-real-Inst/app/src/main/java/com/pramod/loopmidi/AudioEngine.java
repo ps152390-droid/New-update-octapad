@@ -41,6 +41,7 @@ public class AudioEngine {
 
     private static final int    PAD_COUNT  = 16;
     private static final String TAG        = "AudioEngine";
+    private static final short[] SILENT_PCM = {0, 0};
 
     // Device-native sample rate — set from AudioManager in constructor.
     // Decode all audio to this rate so Oboe never has to resample internally.
@@ -404,6 +405,11 @@ public class AudioEngine {
         if (!nativeAvailable || !validPad(padIndex) || pcm == null || pcm.length == 0) return false;
         nativeLoadSample(padIndex, pcm, pcm.length / 2, 2);
         return true;
+    }
+
+    /** Replace a slot with a silent sample so an earlier kit cannot keep sounding. */
+    public void clearPadSample(int padIndex) {
+        uploadPcm(padIndex, SILENT_PCM);
     }
 
     /** Load from res/raw resource. Supports any audio format. */

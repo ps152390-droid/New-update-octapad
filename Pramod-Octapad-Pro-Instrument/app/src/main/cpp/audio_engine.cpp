@@ -156,7 +156,7 @@ struct Voice {
     // Delay
     bool    delayOn    = false;
     bool    delayDryOn = true;
-    bool    delayFxOn  = true;
+    bool    delayFxOn  = false;
     float   delayLevel = 0.f;
     int     delayOffset= 0;
     int     delayFreshFrames = 0; // Prevent a reused voice from echoing the previous pad.
@@ -188,7 +188,7 @@ struct Cmd {
     float   delayMs;
     float   delayLevel;
     bool    delayDryOn;
-    bool    delayFxOn;
+    bool    delayFxOn = false;
     float   eqLow;
     float   eqMid;
     float   eqHigh;
