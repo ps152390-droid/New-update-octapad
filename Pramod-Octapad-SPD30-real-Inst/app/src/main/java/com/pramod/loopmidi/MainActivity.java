@@ -4077,19 +4077,14 @@ public class MainActivity extends Activity {
                 loadedLookup = SPD20ProInstrumentLookup.load(input);
             } catch (IOException error) {
                 Log.e(TAG, "Could not load the SPD-20 Pro instrument lookup", error);
-                Log.e("SPD20_LOOKUP",
-                        "asset=assets/spd20_pro_instrument_lookup.json"
-                                + " error=" + error.getClass().getName()
-                                + ": " + error.getMessage(),
-                        error);
+                String errorDetails = buildSPD20ProLookupErrorDetails(error);
+                Log.e("SPD20_LOOKUP", errorDetails, error);
                 runOnUiThread(() -> {
                     spd20ProLookupLoading = false;
                     spd20ProLookupLoadCallbacks.clear();
                     if (spd20ProBackupImportInProgress) {
                         finishSPD20ProBackupImport();
-                        Toast.makeText(this, "SPD-20 Pro lookup table could not be loaded"
-                                + ": " + error.getMessage(),
-                                Toast.LENGTH_LONG).show();
+                        showSPD20ProLookupLoadError(errorDetails);
                     }
                 });
                 return;
@@ -4097,12 +4092,47 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 spd20ProInstrumentLookup = loadedLookup;
                 spd20ProLookupLoading = false;
+                Log.i("SPD20_LOOKUP",
+                        "Loaded assets/spd20_pro_instrument_lookup.json entries="
+                                + loadedLookup.size());
                 ArrayList<Runnable> callbacks =
                         new ArrayList<>(spd20ProLookupLoadCallbacks);
                 spd20ProLookupLoadCallbacks.clear();
                 for (Runnable callback : callbacks) callback.run();
             });
         });
+    }
+
+    private String buildSPD20ProLookupErrorDetails(IOException error) {
+        StringBuilder details = new StringBuilder(
+                "Asset: assets/spd20_pro_instrument_lookup.json\n");
+        Throwable cause = error;
+        int depth = 0;
+        while (cause != null && depth < 8) {
+            details.append(depth == 0 ? "Error: " : "\nCaused by: ")
+                    .append(cause.getClass().getName());
+            if (cause.getMessage() != null && !cause.getMessage().isEmpty()) {
+                details.append(": ").append(cause.getMessage());
+            }
+            cause = cause.getCause();
+            depth++;
+        }
+        return details.toString();
+    }
+
+    private void showSPD20ProLookupLoadError(String details) {
+        android.widget.TextView message = new android.widget.TextView(this);
+        message.setText(details);
+        message.setTextIsSelectable(true);
+        int padding = (int) (16 * getResources().getDisplayMetrics().density);
+        message.setPadding(padding, padding, padding, padding);
+        android.widget.ScrollView scrollView = new android.widget.ScrollView(this);
+        scrollView.addView(message);
+        new AlertDialog.Builder(this)
+                .setTitle("SPD-20 Pro lookup load failed")
+                .setView(scrollView)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private void showInstrumentSeriesMenu() {

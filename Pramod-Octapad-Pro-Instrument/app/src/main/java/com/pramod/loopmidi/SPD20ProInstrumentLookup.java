@@ -90,21 +90,30 @@ final class SPD20ProInstrumentLookup {
         try {
             JSONObject root = new JSONObject(
                     new String(output.toByteArray(), StandardCharsets.UTF_8));
-            if (root.getInt("formatVersion") != FORMAT_VERSION) {
-                throw new IOException("Unsupported SPD-20 Pro lookup table version.");
+            int formatVersion = root.getInt("formatVersion");
+            if (formatVersion != FORMAT_VERSION) {
+                throw new IOException("Unsupported SPD-20 Pro lookup table version: found "
+                        + formatVersion + ", expected " + FORMAT_VERSION + ".");
             }
             JSONArray seriesOrder = root.getJSONArray("seriesOrder");
             if (seriesOrder.length() != SERIES_ORDER.size()) {
-                throw new IOException("The SPD-20 Pro lookup table has an invalid series order.");
+                throw new IOException("The SPD-20 Pro lookup table has an invalid series order: "
+                        + "found " + seriesOrder.length() + " series, expected "
+                        + SERIES_ORDER.size() + ".");
             }
             for (int i = 0; i < SERIES_ORDER.size(); i++) {
                 if (!SERIES_ORDER.get(i).equals(seriesOrder.getString(i))) {
-                    throw new IOException("The SPD-20 Pro lookup table has an invalid series order.");
+                    throw new IOException("The SPD-20 Pro lookup table has an invalid series "
+                            + "order at index " + i + ": found "
+                            + seriesOrder.getString(i) + ", expected "
+                            + SERIES_ORDER.get(i) + ".");
                 }
             }
             JSONArray entries = root.getJSONArray("entries");
             if (entries.length() != EXPECTED_ENTRY_COUNT) {
-                throw new IOException("The SPD-20 Pro lookup table has an invalid entry count.");
+                throw new IOException("The SPD-20 Pro lookup table has an invalid entry count: "
+                        + "found " + entries.length() + ", expected "
+                        + EXPECTED_ENTRY_COUNT + ".");
             }
             ArrayList<Entry> result = new ArrayList<>(entries.length());
             HashMap<String, Integer> nextSeriesIndex = new HashMap<>();
@@ -138,25 +147,40 @@ final class SPD20ProInstrumentLookup {
                 }
                 int expectedSeriesIndex0 = nextSeriesIndex.containsKey(entry.seriesCode)
                         ? nextSeriesIndex.get(entry.seriesCode) : 0;
+                String expectedProCode = entry.seriesCode
+                        + String.format(Locale.US, "%03d", expectedSeriesIndex0 + 1);
+                String expectedNormalizedName = normalize(entry.name);
                 if (entry.seriesIndex0 != expectedSeriesIndex0
                         || entry.seriesIndex1 != expectedSeriesIndex0 + 1
                         || entry.globalIndex0 != globalIndex0
                         || entry.globalIndex1 != globalIndex0 + 1
-                        || !entry.proCode.equals(entry.seriesCode
-                                + String.format(Locale.US, "%03d", entry.seriesIndex1))
-                        || !entry.normalizedName.equals(normalize(entry.name))) {
-                    throw new IOException("Invalid lookup row for " + entry.proCode + ".");
+                        || !entry.proCode.equals(expectedProCode)
+                        || !entry.normalizedName.equals(expectedNormalizedName)) {
+                    throw new IOException("Invalid lookup row " + i + " for "
+                            + entry.proCode + ": expected seriesIndex0="
+                            + expectedSeriesIndex0 + ", seriesIndex1="
+                            + (expectedSeriesIndex0 + 1) + ", globalIndex0="
+                            + globalIndex0 + ", globalIndex1=" + (globalIndex0 + 1)
+                            + ", proCode=" + expectedProCode + ", normalizedName="
+                            + expectedNormalizedName + "; found seriesIndex0="
+                            + entry.seriesIndex0 + ", seriesIndex1=" + entry.seriesIndex1
+                            + ", globalIndex0=" + entry.globalIndex0 + ", globalIndex1="
+                            + entry.globalIndex1 + ", proCode=" + entry.proCode
+                            + ", normalizedName=" + entry.normalizedName + ".");
                 }
                 nextSeriesIndex.put(entry.seriesCode, expectedSeriesIndex0 + 1);
                 globalIndex0++;
                 result.add(entry);
             }
             if (!nextSeriesIndex.equals(EXPECTED_SERIES_COUNTS)) {
-                throw new IOException("The SPD-20 Pro lookup table is missing series entries.");
+                throw new IOException("The SPD-20 Pro lookup table is missing series entries: "
+                        + "found " + nextSeriesIndex + ", expected "
+                        + EXPECTED_SERIES_COUNTS + ".");
             }
             return Collections.unmodifiableList(result);
         } catch (JSONException error) {
-            throw new IOException("Could not parse the SPD-20 Pro lookup table.", error);
+            throw new IOException("Could not parse the SPD-20 Pro lookup table: "
+                    + error.getMessage(), error);
         }
     }
 
