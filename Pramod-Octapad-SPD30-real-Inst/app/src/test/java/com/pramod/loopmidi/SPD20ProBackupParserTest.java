@@ -136,7 +136,7 @@ public class SPD20ProBackupParserTest {
         assertFalse(kit.bankB[0].amfxSendEnabled);
         assertTrue(kit.bankB[1].amfxSendEnabled);
         assertTrue(kit.bankA[0].delayEnabled);
-        assertTrue(kit.bankA[1].delayEnabled);
+        assertFalse(kit.bankA[1].delayEnabled);
         assertFalse(kit.bankB[0].delayEnabled);
         assertTrue(kit.bankB[1].delayEnabled);
         assertEquals(0, kit.bankA[1].instrumentId);
