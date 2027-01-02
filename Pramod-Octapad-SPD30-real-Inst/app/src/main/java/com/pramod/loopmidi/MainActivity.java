@@ -6821,7 +6821,7 @@ public class MainActivity extends Activity {
     private SPD20ProBackupSoundMapper.Match<InstrumentSound> resolveSPD20ProBackupMatch(
             SPD20ProBackupParser.Layer layer) throws IOException {
         SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
-                SPD20ProBackupSoundMapper.resolve(layer.instrumentId, layer.enabled,
+                SPD20ProBackupSoundMapper.resolve(layer.instrumentId,
                         spd20ProInstrumentLookup, spd20InstrumentSeries,
                         sound -> sound.name);
         if (match != null && match.sound != null && match.sound.uri == null) {
@@ -6885,7 +6885,7 @@ public class MainActivity extends Activity {
                 + " matchedTableCode="
                 + (match == null ? "none" : match.matchedTableCode)
                 + " wavName=" + wav + " matchType=" + matchType
-                + " amfxSend=" + (layer.enabled && layer.amfxSendEnabled));
+                + " amfxSend=" + layer.amfxSendEnabled);
     }
 
     private void showSPD20ProBackupKitPicker(SPD20ProBackupParser.Backup backup) {

@@ -120,14 +120,16 @@ public class SPD20ProBackupSoundMapperTest {
     }
 
     @Test
-    public void ignoresSelectedCrashWhenBankLayerIsOff() throws Exception {
-        SPD20ProBackupSoundMapper.Match<String> off =
-                SPD20ProBackupSoundMapper.resolve(273, false, lookupRows(),
-                        oneSoundPerSeries(), sound -> sound);
+    public void resolvesAssignedSoundWithoutRequiringGuessedLayerByte() throws Exception {
+        Map<String, List<String>> sounds = oneSoundPerSeries();
+        sounds.put("SPD20_PRO_20 pro B", Arrays.asList("BD001 Kick.wav"));
+        SPD20ProBackupSoundMapper.Match<String> assigned =
+                SPD20ProBackupSoundMapper.resolve(1, lookupRows(),
+                        sounds, sound -> sound);
 
-        assertEquals("OFF", off.seriesCode);
-        assertEquals("LAYER_OFF", off.matchType);
-        assertNull(off.sound);
+        assertEquals("BD", assigned.seriesCode);
+        assertEquals("EXACT_CODE", assigned.matchType);
+        assertEquals("BD001 Kick.wav", assigned.sound);
     }
 
     private static List<SPD20ProInstrumentLookup.Entry> lookupRows() {

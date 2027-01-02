@@ -22,12 +22,10 @@ final class SPD20ProBackupParser {
     private static final int BANK_B_OFFSET = 0x3A0;
     private static final int BANK_A_NAME_OFFSET = 0x520;
     private static final int BANK_B_NAME_OFFSET = 0x6A0;
-    private static final int LAYER_ENABLED_OFFSET = 15;
     private static final int MAX_BACKUP_BYTES = 4 * 1024 * 1024;
 
     static final class Layer {
         final int instrumentId;
-        final boolean enabled;
         final String instrumentName;
         final int volume;
         final int decay;
@@ -36,11 +34,10 @@ final class SPD20ProBackupParser {
         final boolean delayEnabled;
         final boolean amfxSendEnabled;
 
-        Layer(int instrumentId, boolean enabled, String instrumentName, int volume, int decay,
+        Layer(int instrumentId, String instrumentName, int volume, int decay,
                 int pitchSemitones, int delayTimeMs, boolean delayEnabled,
                 boolean amfxSendEnabled) {
             this.instrumentId = instrumentId;
-            this.enabled = enabled;
             this.instrumentName = instrumentName;
             this.volume = volume;
             this.decay = decay;
@@ -132,17 +129,15 @@ final class SPD20ProBackupParser {
             int layerPosition = kitOffset + layerOffset + pad * LAYER_SIZE;
             int namePosition = kitOffset + nameOffset + pad * LAYER_SIZE + 4;
             int instrumentId = readUnsignedShortLittleEndian(data, layerPosition);
-            // The instrument ID may remain selected while this bank's pad layer is OFF.
-            boolean enabled = data[layerPosition + LAYER_ENABLED_OFFSET] != 0;
             int volume = unsignedByte(data[layerPosition + 3]);
             int decay = unsignedByte(data[layerPosition + 18]);
             int pitch = data[layerPosition + 19];
             int delayTimeMs = unsignedByte(data[layerPosition + 21]);
-            boolean assignedAndEnabled = enabled && instrumentId != 0;
-            boolean delayEnabled = assignedAndEnabled && (data[layerPosition + 22] != 0
+            boolean assigned = instrumentId != 0;
+            boolean delayEnabled = assigned && (data[layerPosition + 22] != 0
                     || data[layerPosition + 23] != 0);
-            boolean amfxSendEnabled = assignedAndEnabled && data[layerPosition + 23] != 0;
-            layers[pad] = new Layer(instrumentId, enabled,
+            boolean amfxSendEnabled = assigned && data[layerPosition + 23] != 0;
+            layers[pad] = new Layer(instrumentId,
                     readAscii(data, namePosition, KIT_NAME_LENGTH), volume, decay,
                     pitch, delayTimeMs, delayEnabled, amfxSendEnabled);
         }
