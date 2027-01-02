@@ -55,13 +55,13 @@ public class SPD20ProBackupParserTest {
         assertEquals(-7, kit.bankA[0].pitchSemitones);
         assertEquals(75, kit.bankA[0].delayTimeMs);
         assertTrue(kit.bankA[0].delayEnabled);
-        assertFalse(kit.bankA[0].delayFxEnabled);
+        assertFalse(kit.bankA[0].amfxSendEnabled);
         assertEquals(0x0134, kit.bankB[0].instrumentId);
         assertFalse(kit.bankB[0].enabled);
         assertNull(kit.bankB[0].instrumentName);
         assertEquals(4, kit.bankB[0].pitchSemitones);
         assertFalse(kit.bankB[0].delayEnabled);
-        assertFalse(kit.bankB[0].delayFxEnabled);
+        assertFalse(kit.bankB[0].amfxSendEnabled);
     }
 
     @Test
@@ -89,9 +89,9 @@ public class SPD20ProBackupParserTest {
         assertEquals(50, PadDecay.fromBackupValue(backup.kits.get(0).bankA[0].decay));
         assertEquals(100, PadDecay.fromBackupValue(backup.kits.get(0).bankB[0].decay));
         assertTrue(backup.kits.get(0).bankA[0].delayEnabled);
-        assertFalse(backup.kits.get(0).bankA[0].delayFxEnabled);
-        assertFalse(backup.kits.get(0).bankA[1].delayFxEnabled);
-        assertTrue(backup.kits.get(0).bankB[0].delayFxEnabled);
+        assertFalse(backup.kits.get(0).bankA[0].amfxSendEnabled);
+        assertFalse(backup.kits.get(0).bankA[1].amfxSendEnabled);
+        assertTrue(backup.kits.get(0).bankB[0].amfxSendEnabled);
         assertTrue(backup.kits.get(0).bankB[0].enabled);
         assertEquals(1f, PadDecay.releaseMillis(0), 0f);
         assertEquals(500f, PadDecay.releaseMillis(50), 0f);
@@ -116,7 +116,38 @@ public class SPD20ProBackupParserTest {
         assertEquals(273, layer.instrumentId);
         assertFalse(layer.enabled);
         assertFalse(layer.delayEnabled);
-        assertFalse(layer.delayFxEnabled);
+        assertFalse(layer.amfxSendEnabled);
+    }
+
+    @Test
+    public void readsAmfxSendPerPadForBothBanks() throws Exception {
+        byte[] data = new byte[REQUIRED_SIZE];
+        putAscii(data, 0, "SPD20PBK");
+        putAscii(data, 0x80, "SPD-20");
+        int bankA = KITS_OFFSET + 0x220;
+        int bankB = KITS_OFFSET + 0x3A0;
+        for (int pad = 0; pad < 2; pad++) {
+            putUnsignedShortLittleEndian(data, bankA + pad * 24, 100 + pad);
+            data[bankA + pad * 24 + 15] = 14;
+            putUnsignedShortLittleEndian(data, bankB + pad * 24, 200 + pad);
+            data[bankB + pad * 24 + 15] = 14;
+        }
+        data[bankA + 23] = 1;
+        data[bankA + 24 + 22] = 1;
+        data[bankB + 23] = 0;
+        data[bankB + 24 + 23] = 1;
+
+        SPD20ProBackupParser.Kit kit = SPD20ProBackupParser.parse(
+                new ByteArrayInputStream(data)).kits.get(0);
+
+        assertTrue(kit.bankA[0].amfxSendEnabled);
+        assertFalse(kit.bankA[1].amfxSendEnabled);
+        assertFalse(kit.bankB[0].amfxSendEnabled);
+        assertTrue(kit.bankB[1].amfxSendEnabled);
+        assertTrue(kit.bankA[0].delayEnabled);
+        assertTrue(kit.bankA[1].delayEnabled);
+        assertFalse(kit.bankB[0].delayEnabled);
+        assertTrue(kit.bankB[1].delayEnabled);
     }
 
     @Test(expected = IOException.class)

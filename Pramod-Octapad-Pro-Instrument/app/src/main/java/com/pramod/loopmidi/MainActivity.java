@@ -6841,7 +6841,7 @@ public class MainActivity extends Activity {
                         pitchRatioForProgress(layer.pitchSemitones - PITCH_MIN_SEMITONES))
                 .putBoolean(prefix + "dlyon_" + pad, layer.delayEnabled)
                 .putBoolean(prefix + "dlydry_" + pad, true)
-                .putBoolean(prefix + "dlyfx_" + pad, layer.delayFxEnabled)
+                .putBoolean(prefix + "dlyfx_" + pad, layer.amfxSendEnabled)
                 .putFloat(prefix + "dlyt_" + pad, clampDelayTimeMs(layer.delayTimeMs))
                 .putFloat(prefix + "dlyl_" + pad, 0.5f)
                 .putBoolean(prefix + "decayon_" + pad, false)
@@ -6880,7 +6880,8 @@ public class MainActivity extends Activity {
                 + " resolvedSeries=" + series + " normalizedWav=" + normalizedWav
                 + " matchedTableCode="
                 + (match == null ? "none" : match.matchedTableCode)
-                + " wavName=" + wav + " matchType=" + matchType);
+                + " wavName=" + wav + " matchType=" + matchType
+                + " amfxSend=" + (layer.enabled && layer.amfxSendEnabled));
     }
 
     private void showSPD20ProBackupKitPicker(SPD20ProBackupParser.Backup backup) {
@@ -7042,7 +7043,7 @@ public class MainActivity extends Activity {
             padDecayOnB[pad] = false;
             padDecayMsB[pad] = PadDecay.fromBackupValue(layer.decay);
             padDelayOnB[pad] = layer.delayEnabled;
-            padDelayFxOnB[pad] = layer.delayFxEnabled;
+            padDelayFxOnB[pad] = layer.amfxSendEnabled;
             padDelayTimeB[pad] = clampDelayTimeMs(layer.delayTimeMs);
             clearTrimRange(true, kitNo, pad);
         } else {
@@ -7057,7 +7058,7 @@ public class MainActivity extends Activity {
             padDecayOn[pad] = false;
             padDecayMs[pad] = PadDecay.fromBackupValue(layer.decay);
             padDelayOn[pad] = layer.delayEnabled;
-            padDelayFxOn[pad] = layer.delayFxEnabled;
+            padDelayFxOn[pad] = layer.amfxSendEnabled;
             padDelayTime[pad] = clampDelayTimeMs(layer.delayTimeMs);
             clearTrimRange(false, kitNo, pad);
         }

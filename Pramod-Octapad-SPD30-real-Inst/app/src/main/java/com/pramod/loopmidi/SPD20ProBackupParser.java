@@ -34,11 +34,11 @@ final class SPD20ProBackupParser {
         final int pitchSemitones;
         final int delayTimeMs;
         final boolean delayEnabled;
-        final boolean delayFxEnabled;
+        final boolean amfxSendEnabled;
 
         Layer(int instrumentId, boolean enabled, String instrumentName, int volume, int decay,
                 int pitchSemitones, int delayTimeMs, boolean delayEnabled,
-                boolean delayFxEnabled) {
+                boolean amfxSendEnabled) {
             this.instrumentId = instrumentId;
             this.enabled = enabled;
             this.instrumentName = instrumentName;
@@ -47,7 +47,7 @@ final class SPD20ProBackupParser {
             this.pitchSemitones = pitchSemitones;
             this.delayTimeMs = delayTimeMs;
             this.delayEnabled = delayEnabled;
-            this.delayFxEnabled = delayFxEnabled;
+            this.amfxSendEnabled = amfxSendEnabled;
         }
     }
 
@@ -141,10 +141,10 @@ final class SPD20ProBackupParser {
             boolean assignedAndEnabled = enabled && instrumentId != 0;
             boolean delayEnabled = assignedAndEnabled && (data[layerPosition + 22] != 0
                     || data[layerPosition + 23] != 0);
-            boolean delayFxEnabled = assignedAndEnabled && data[layerPosition + 23] != 0;
+            boolean amfxSendEnabled = assignedAndEnabled && data[layerPosition + 23] != 0;
             layers[pad] = new Layer(instrumentId, enabled,
                     readAscii(data, namePosition, KIT_NAME_LENGTH), volume, decay,
-                    pitch, delayTimeMs, delayEnabled, delayFxEnabled);
+                    pitch, delayTimeMs, delayEnabled, amfxSendEnabled);
         }
         return layers;
     }
