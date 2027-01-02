@@ -75,6 +75,16 @@ final class SPD20ProBackupSoundMapper {
             List<SPD20ProInstrumentLookup.Entry> lookup,
             Map<String, ? extends List<T>> series, Function<T, String> soundName)
             throws IOException {
+        return resolve(instrumentId, true, lookup, series, soundName);
+    }
+
+    static <T> Match<T> resolve(int instrumentId, boolean layerEnabled,
+            List<SPD20ProInstrumentLookup.Entry> lookup,
+            Map<String, ? extends List<T>> series, Function<T, String> soundName)
+            throws IOException {
+        if (!layerEnabled) {
+            return new Match<>("OFF", null, 0, null, "LAYER_OFF", "off", "OFF");
+        }
         if (instrumentId == 0) {
             return new Match<>("OFF", null, 0, null, "OFF", "off", "OFF");
         }

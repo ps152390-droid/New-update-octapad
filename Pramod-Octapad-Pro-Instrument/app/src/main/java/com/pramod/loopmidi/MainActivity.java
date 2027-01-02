@@ -6817,7 +6817,7 @@ public class MainActivity extends Activity {
     private SPD20ProBackupSoundMapper.Match<InstrumentSound> resolveSPD20ProBackupMatch(
             SPD20ProBackupParser.Layer layer) throws IOException {
         SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
-                SPD20ProBackupSoundMapper.resolve(layer.instrumentId,
+                SPD20ProBackupSoundMapper.resolve(layer.instrumentId, layer.enabled,
                         spd20ProInstrumentLookup, spd20InstrumentSeries,
                         sound -> sound.name);
         if (match != null && match.sound != null && match.sound.uri == null) {

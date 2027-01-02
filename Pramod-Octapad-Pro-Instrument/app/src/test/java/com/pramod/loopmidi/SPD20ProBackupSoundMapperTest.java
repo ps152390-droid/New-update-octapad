@@ -119,6 +119,17 @@ public class SPD20ProBackupSoundMapperTest {
         assertNull(off.sound);
     }
 
+    @Test
+    public void ignoresSelectedCrashWhenBankLayerIsOff() throws Exception {
+        SPD20ProBackupSoundMapper.Match<String> off =
+                SPD20ProBackupSoundMapper.resolve(273, false, lookupRows(),
+                        oneSoundPerSeries(), sound -> sound);
+
+        assertEquals("OFF", off.seriesCode);
+        assertEquals("LAYER_OFF", off.matchType);
+        assertNull(off.sound);
+    }
+
     private static List<SPD20ProInstrumentLookup.Entry> lookupRows() {
         return Arrays.asList(
                 new SPD20ProInstrumentLookup.Entry(
