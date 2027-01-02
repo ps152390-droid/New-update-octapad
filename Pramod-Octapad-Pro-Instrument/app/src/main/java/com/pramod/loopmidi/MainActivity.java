@@ -6808,16 +6808,16 @@ public class MainActivity extends Activity {
             SPD20ProBackupParser.Layer layerB = sourceKit.bankB[pad];
             validateSPD20ProBackupPitch(layerA);
             validateSPD20ProBackupPitch(layerB);
-            prepared.bankA.set(pad, resolveSPD20ProBackupMatch(layerA));
-            prepared.bankB.set(pad, resolveSPD20ProBackupMatch(layerB));
+            prepared.bankA.set(pad, resolveSPD20ProBackupMatch(layerA, false));
+            prepared.bankB.set(pad, resolveSPD20ProBackupMatch(layerB, true));
         }
         return prepared;
     }
 
     private SPD20ProBackupSoundMapper.Match<InstrumentSound> resolveSPD20ProBackupMatch(
-            SPD20ProBackupParser.Layer layer) throws IOException {
+            SPD20ProBackupParser.Layer layer, boolean bankB) throws IOException {
         SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
-                SPD20ProBackupSoundMapper.resolve(layer.instrumentId,
+                SPD20ProBackupSoundMapper.resolve(layer.instrumentId, bankB,
                         spd20ProInstrumentLookup, spd20InstrumentSeries,
                         sound -> sound.name);
         if (match != null && match.sound != null && match.sound.uri == null) {
@@ -6926,8 +6926,8 @@ public class MainActivity extends Activity {
             int[] instrumentIndicesB = new int[PAD_COUNT];
             try {
                 for (int pad = 0; pad < PAD_COUNT; pad++) {
-                    soundsA[pad] = resolveSPD20ProBackupSound(sourceKit.bankA[pad]);
-                    soundsB[pad] = resolveSPD20ProBackupSound(sourceKit.bankB[pad]);
+                    soundsA[pad] = resolveSPD20ProBackupSound(sourceKit.bankA[pad], false);
+                    soundsB[pad] = resolveSPD20ProBackupSound(sourceKit.bankB[pad], true);
                     if (soundsA[pad] != null) {
                         instrumentIndicesA[pad] =
                                 findSPD20ProBackupSeriesIndex(soundsA[pad]);
@@ -6996,10 +6996,10 @@ public class MainActivity extends Activity {
         return sample;
     }
 
-    private InstrumentSound resolveSPD20ProBackupSound(SPD20ProBackupParser.Layer layer)
-            throws IOException {
+    private InstrumentSound resolveSPD20ProBackupSound(SPD20ProBackupParser.Layer layer,
+            boolean bankB) throws IOException {
         SPD20ProBackupSoundMapper.Match<InstrumentSound> match =
-                resolveSPD20ProBackupMatch(layer);
+                resolveSPD20ProBackupMatch(layer, bankB);
         return match == null ? null : match.sound;
     }
 

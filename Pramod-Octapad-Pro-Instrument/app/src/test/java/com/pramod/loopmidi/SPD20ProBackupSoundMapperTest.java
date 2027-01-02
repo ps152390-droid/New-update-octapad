@@ -132,12 +132,33 @@ public class SPD20ProBackupSoundMapperTest {
         assertEquals("BD001 Kick.wav", assigned.sound);
     }
 
+    @Test
+    public void silencesBankBPlaceholderCr001ButKeepsExplicitCr001InBankA()
+            throws Exception {
+        Map<String, List<String>> sounds = oneSoundPerSeries();
+        sounds.put("SPD20_PRO_20 pro C", Arrays.asList("CR001 Crash.wav"));
+
+        SPD20ProBackupSoundMapper.Match<String> bankB =
+                SPD20ProBackupSoundMapper.resolve(
+                        271, true, lookupRows(), sounds, sound -> sound);
+        SPD20ProBackupSoundMapper.Match<String> bankA =
+                SPD20ProBackupSoundMapper.resolve(
+                        271, false, lookupRows(), sounds, sound -> sound);
+
+        assertEquals("OFF", bankB.matchType);
+        assertNull(bankB.sound);
+        assertEquals("CR", bankA.seriesCode);
+        assertEquals("CR001 Crash.wav", bankA.sound);
+    }
+
     private static List<SPD20ProInstrumentLookup.Entry> lookupRows() {
         return Arrays.asList(
                 new SPD20ProInstrumentLookup.Entry(
                         "OFF", 0, 0, -1, 0, "OFF", null, "OFF", "off"),
                 new SPD20ProInstrumentLookup.Entry(
                         "BD", 0, 1, 0, 1, "BD001", "b01", "Dry Kick", "drykick"),
+                new SPD20ProInstrumentLookup.Entry(
+                        "CR", 0, 1, 270, 271, "CR001", null, "Bright C1", "brightc1"),
                 new SPD20ProInstrumentLookup.Entry(
                         "SN", 0, 1, 55, 56, "SN001", null, "Mahogany S", "mahoganys"));
     }

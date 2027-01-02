@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 final class SPD20ProBackupSoundMapper {
+    private static final int BANK_B_PLACEHOLDER_CR001_ID = 271;
     private static final SeriesGroup[] SERIES_GROUPS = {
             // The kick-b alias repeats these codes with different WAV data.
             new SeriesGroup("BD", "20 pro B"),
@@ -75,6 +76,16 @@ final class SPD20ProBackupSoundMapper {
             List<SPD20ProInstrumentLookup.Entry> lookup,
             Map<String, ? extends List<T>> series, Function<T, String> soundName)
             throws IOException {
+        return resolve(instrumentId, false, lookup, series, soundName);
+    }
+
+    static <T> Match<T> resolve(int instrumentId, boolean bankB,
+            List<SPD20ProInstrumentLookup.Entry> lookup,
+            Map<String, ? extends List<T>> series, Function<T, String> soundName)
+            throws IOException {
+        if (bankB && instrumentId == BANK_B_PLACEHOLDER_CR001_ID) {
+            return new Match<>("OFF", null, 0, null, "OFF", "off", "OFF");
+        }
         if (instrumentId == 0) {
             return new Match<>("OFF", null, 0, null, "OFF", "off", "OFF");
         }

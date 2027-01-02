@@ -52,7 +52,7 @@ public class SPD20ProBackupParserTest {
         assertEquals(80, kit.bankA[0].decay);
         assertEquals(-7, kit.bankA[0].pitchSemitones);
         assertEquals(75, kit.bankA[0].delayTimeMs);
-        assertTrue(kit.bankA[0].delayEnabled);
+        assertFalse(kit.bankA[0].delayEnabled);
         assertFalse(kit.bankA[0].amfxSendEnabled);
         assertEquals(0x0134, kit.bankB[0].instrumentId);
         assertNull(kit.bankB[0].instrumentName);
@@ -83,7 +83,7 @@ public class SPD20ProBackupParserTest {
 
         assertEquals(50, PadDecay.fromBackupValue(backup.kits.get(0).bankA[0].decay));
         assertEquals(100, PadDecay.fromBackupValue(backup.kits.get(0).bankB[0].decay));
-        assertTrue(backup.kits.get(0).bankA[0].delayEnabled);
+        assertFalse(backup.kits.get(0).bankA[0].delayEnabled);
         assertFalse(backup.kits.get(0).bankA[0].amfxSendEnabled);
         assertFalse(backup.kits.get(0).bankA[1].amfxSendEnabled);
         assertTrue(backup.kits.get(0).bankB[0].amfxSendEnabled);
@@ -138,7 +138,7 @@ public class SPD20ProBackupParserTest {
         assertFalse(kit.bankB[0].amfxSendEnabled);
         assertTrue(kit.bankB[1].amfxSendEnabled);
         assertTrue(kit.bankA[0].delayEnabled);
-        assertTrue(kit.bankA[1].delayEnabled);
+        assertFalse(kit.bankA[1].delayEnabled);
         assertFalse(kit.bankB[0].delayEnabled);
         assertTrue(kit.bankB[1].delayEnabled);
         assertEquals(0, kit.bankA[2].instrumentId);

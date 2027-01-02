@@ -409,6 +409,7 @@ public class AudioEngine {
 
     /** Replace a slot with a silent sample so an earlier kit cannot keep sounding. */
     public void clearPadSample(int padIndex) {
+        stopPad(padIndex);
         uploadPcm(padIndex, SILENT_PCM);
     }
 
