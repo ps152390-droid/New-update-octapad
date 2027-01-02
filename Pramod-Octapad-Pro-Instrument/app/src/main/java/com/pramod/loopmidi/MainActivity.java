@@ -1939,8 +1939,14 @@ public class MainActivity extends Activity {
         if (pad < 0 || pad >= 8) return;
         boolean updateBankB = bankMode == BANK_B || bankMode == LAYER_AB;
         boolean updateBankA = bankMode != BANK_B;
-        if (updateBankA) padDelayOn[pad] = enabled;
-        if (updateBankB) padDelayOnB[pad] = enabled;
+        if (updateBankA) {
+            padDelayOn[pad] = enabled;
+            padDelayFxOn[pad] = enabled;
+        }
+        if (updateBankB) {
+            padDelayOnB[pad] = enabled;
+            padDelayFxOnB[pad] = enabled;
+        }
         syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
         runOnUiThread(() -> {
@@ -2022,8 +2028,14 @@ public class MainActivity extends Activity {
             if (updateBankB) padPitchB[pad] = stepPitchBySemitones(padPitchB[pad], semitones);
         } else if ("delay_toggle".equals(action)) {
             boolean enabled = value >= 64;
-            if (updateBankA) padDelayOn[pad] = enabled;
-            if (updateBankB) padDelayOnB[pad] = enabled;
+            if (updateBankA) {
+                padDelayOn[pad] = enabled;
+                padDelayFxOn[pad] = enabled;
+            }
+            if (updateBankB) {
+                padDelayOnB[pad] = enabled;
+                padDelayFxOnB[pad] = enabled;
+            }
         } else if ("delay_minus".equals(action) || "delay_plus".equals(action)) {
             float delta = action.endsWith("_minus") ? -10f : 10f;
             if (updateBankA) padDelayTime[pad] = clampDelayTimeMs(padDelayTime[pad] + delta);
@@ -2079,8 +2091,14 @@ public class MainActivity extends Activity {
                     bankMode == BANK_B ? padDelayTimeB[pad] : padDelayTime[pad]);
         } else if ("delay_toggle".equals(action)) {
             boolean enabled = !getPadDelayEnabled(pad);
-            if (updateBankA) padDelayOn[pad] = enabled;
-            if (updateBankB) padDelayOnB[pad] = enabled;
+            if (updateBankA) {
+                padDelayOn[pad] = enabled;
+                padDelayFxOn[pad] = enabled;
+            }
+            if (updateBankB) {
+                padDelayOnB[pad] = enabled;
+                padDelayFxOnB[pad] = enabled;
+            }
         } else {
             return;
         }
@@ -3869,11 +3887,17 @@ public class MainActivity extends Activity {
         if (pad < 0 || pad >= PAD_COUNT) return;
         if (bankMode != BANK_B) {
             if (dryControl) padDelayDryOn[pad] = enabled;
-            else padDelayFxOn[pad] = enabled;
+            else {
+                padDelayFxOn[pad] = enabled;
+                if (enabled) padDelayOn[pad] = true;
+            }
         }
         if (bankMode != BANK_A) {
             if (dryControl) padDelayDryOnB[pad] = enabled;
-            else padDelayFxOnB[pad] = enabled;
+            else {
+                padDelayFxOnB[pad] = enabled;
+                if (enabled) padDelayOnB[pad] = true;
+            }
         }
         syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
@@ -3901,8 +3925,14 @@ public class MainActivity extends Activity {
     private void setSelectedPadDelayEnabled(boolean enabled) {
         int pad = selectedPad;
         if (pad < 0 || pad >= PAD_COUNT) return;
-        if (bankMode != BANK_B) padDelayOn[pad] = enabled;
-        if (bankMode != BANK_A) padDelayOnB[pad] = enabled;
+        if (bankMode != BANK_B) {
+            padDelayOn[pad] = enabled;
+            padDelayFxOn[pad] = enabled;
+        }
+        if (bankMode != BANK_A) {
+            padDelayOnB[pad] = enabled;
+            padDelayFxOnB[pad] = enabled;
+        }
         selectControlForUi(btnDelayMode);
         syncPadDelayToAudioEngine(pad);
         persistPadControlValues(pad);
@@ -6837,9 +6867,9 @@ public class MainActivity extends Activity {
                         Math.max(0f, Math.min(1f, layer.volume / 127f)))
                 .putFloat(prefix + "pitch_" + pad,
                         pitchRatioForProgress(layer.pitchSemitones - PITCH_MIN_SEMITONES))
-                .putBoolean(prefix + "dlyon_" + pad, layer.delayEnabled)
+                .putBoolean(prefix + "dlyon_" + pad, false)
                 .putBoolean(prefix + "dlydry_" + pad, true)
-                .putBoolean(prefix + "dlyfx_" + pad, layer.amfxSendEnabled)
+                .putBoolean(prefix + "dlyfx_" + pad, false)
                 .putFloat(prefix + "dlyt_" + pad, clampDelayTimeMs(layer.delayTimeMs))
                 .putFloat(prefix + "dlyl_" + pad, 0.5f)
                 .putBoolean(prefix + "decayon_" + pad, false)
@@ -7040,8 +7070,8 @@ public class MainActivity extends Activity {
                     layer.pitchSemitones - PITCH_MIN_SEMITONES);
             padDecayOnB[pad] = false;
             padDecayMsB[pad] = PadDecay.fromBackupValue(layer.decay);
-            padDelayOnB[pad] = layer.delayEnabled;
-            padDelayFxOnB[pad] = layer.amfxSendEnabled;
+            padDelayOnB[pad] = false;
+            padDelayFxOnB[pad] = false;
             padDelayTimeB[pad] = clampDelayTimeMs(layer.delayTimeMs);
             clearTrimRange(true, kitNo, pad);
         } else {
@@ -7055,8 +7085,8 @@ public class MainActivity extends Activity {
                     layer.pitchSemitones - PITCH_MIN_SEMITONES);
             padDecayOn[pad] = false;
             padDecayMs[pad] = PadDecay.fromBackupValue(layer.decay);
-            padDelayOn[pad] = layer.delayEnabled;
-            padDelayFxOn[pad] = layer.amfxSendEnabled;
+            padDelayOn[pad] = false;
+            padDelayFxOn[pad] = false;
             padDelayTime[pad] = clampDelayTimeMs(layer.delayTimeMs);
             clearTrimRange(false, kitNo, pad);
         }
