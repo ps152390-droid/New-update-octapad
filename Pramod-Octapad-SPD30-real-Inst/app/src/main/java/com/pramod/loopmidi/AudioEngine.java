@@ -520,7 +520,7 @@ public class AudioEngine {
                 // the speed slider actually work in one-shot and drum pad modes.
                 nativePlaySampleSP(padIndex, vol, spd, rate,
                         delayOn, delayMs, delayLevel,
-                        delayDryOn, delayFxOn,
+                        delayDryOn, delayOn && delayFxOn,
                         eqLow, eqMid, eqHigh,
                         chokeGroup, attackMs, releaseMs,
                         Math.max(-1f, Math.min(1f, pan)));
@@ -528,7 +528,7 @@ public class AudioEngine {
                 // Fallback: old path (speed ignored, pitch only; pan not supported)
                 nativePlaySample(padIndex, vol, rate,
                         delayOn, delayMs, delayLevel,
-                        delayDryOn, delayFxOn,
+                        delayDryOn, delayOn && delayFxOn,
                         eqLow, eqMid, eqHigh,
                         chokeGroup, attackMs, releaseMs);
             }
@@ -601,7 +601,8 @@ public class AudioEngine {
         if (!nativeAvailable) return;
         try {
             nativeUpdatePadDelay(padIndex, delayOn, Math.max(0f, delayMs),
-                    Math.max(0f, Math.min(1f, delayLevel)), delayDryOn, delayFxOn);
+                    Math.max(0f, Math.min(1f, delayLevel)), delayDryOn,
+                    delayOn && delayFxOn);
         } catch (UnsatisfiedLinkError e) {
             Log.e(TAG, "nativeUpdatePadDelay missing", e);
         }

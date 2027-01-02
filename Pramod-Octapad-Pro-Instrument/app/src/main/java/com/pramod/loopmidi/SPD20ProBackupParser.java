@@ -135,7 +135,8 @@ final class SPD20ProBackupParser {
             int delayTimeMs = unsignedByte(data[layerPosition + 21]);
             boolean assigned = instrumentId != 0;
             boolean amfxSendEnabled = assigned && data[layerPosition + 23] != 0;
-            boolean delayEnabled = amfxSendEnabled;
+            boolean delayEnabled = assigned && (data[layerPosition + 22] != 0
+                    || amfxSendEnabled);
             layers[pad] = new Layer(instrumentId,
                     readAscii(data, namePosition, KIT_NAME_LENGTH), volume, decay,
                     pitch, delayTimeMs, delayEnabled, amfxSendEnabled);

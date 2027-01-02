@@ -4792,19 +4792,17 @@ public class MainActivity extends Activity {
             @Override // android.widget.SeekBar.OnSeekBarChangeListener
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateSeekBarPercentageValue(seekBar, MainActivity.this.txtVolumeValue);
-                // ── Bank-aware volume ──────────────────────────────────────
-                // BANK_B → only Bank B; LAYER_AB → BOTH banks (A+B play together);
-                // otherwise → Bank A.
-                if (MainActivity.this.bankMode == BANK_B) {
-                    MainActivity.this.padVolumeB[MainActivity.this.selectedPad] = progress / 100.0f;
-                } else {
-                    MainActivity.this.padVolume[MainActivity.this.selectedPad] = progress / 100.0f;
-                    if (MainActivity.this.bankMode == LAYER_AB) {
-                        MainActivity.this.padVolumeB[MainActivity.this.selectedPad] = progress / 100.0f;
+                if (fromUser) {
+                    // A+B mode must preserve each bank's saved level when the
+                    // shared seekbar is refreshed from either bank.
+                    if (MainActivity.this.bankMode == BANK_B) {
+                        MainActivity.this.padVolumeB[MainActivity.this.selectedPad] =
+                                progress / 100.0f;
+                    } else {
+                        MainActivity.this.padVolume[MainActivity.this.selectedPad] =
+                                progress / 100.0f;
                     }
                 }
-                // Only persist on user drag — programmatic setProgress during pad
-                // switch should NOT trigger a synchronous disk write (commit()).
                 if (fromUser) {
                     MainActivity.this.selectControlForUi(seekBar);
                     MainActivity mainActivity = MainActivity.this;
