@@ -125,6 +125,8 @@ public class SPD20ProBackupParserTest {
         }
         data[bankA + 23] = 1;
         data[bankA + 24 + 22] = 1;
+        data[bankA + 2 * 24 + 22] = 1;
+        data[bankA + 2 * 24 + 23] = 1;
         data[bankB + 23] = 0;
         data[bankB + 24 + 23] = 1;
 
@@ -136,12 +138,12 @@ public class SPD20ProBackupParserTest {
         assertFalse(kit.bankB[0].amfxSendEnabled);
         assertTrue(kit.bankB[1].amfxSendEnabled);
         assertTrue(kit.bankA[0].delayEnabled);
-        assertFalse(kit.bankA[1].delayEnabled);
+        assertTrue(kit.bankA[1].delayEnabled);
         assertFalse(kit.bankB[0].delayEnabled);
         assertTrue(kit.bankB[1].delayEnabled);
-        assertEquals(0, kit.bankA[1].instrumentId);
-        assertFalse(kit.bankA[1].delayEnabled);
-        assertFalse(kit.bankA[1].amfxSendEnabled);
+        assertEquals(0, kit.bankA[2].instrumentId);
+        assertFalse(kit.bankA[2].delayEnabled);
+        assertFalse(kit.bankA[2].amfxSendEnabled);
     }
 
     @Test(expected = IOException.class)
